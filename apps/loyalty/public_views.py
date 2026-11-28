@@ -1,0 +1,428 @@
+"""Customer-facing public loyalty wallet, points requests, private feedback & item rating views."""
+
+from datetime import timedelta
+
+from django.db.models import Avg, Count
+from django.utils import timezone
+from rest_framework import serializers, status
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.core.views import PublicVenueMixin
+from apps.menu.models import Item
+from apps.tracking.models import Tag
+
+from .models import (
+    Customer,
+    ItemRating,
+    LoyaltyProgram,
+    LoyaltyRewardTier,
+    PointsTransaction,
+    PrivateFeedback,
+    Reward,
+    Visit,
+)
+from .serializers import (
+    CustomerSerializer,
+    ItemRatingSerializer,
+    LoyaltyProgramSerializer,
+    LoyaltyRewardTierSerializer,
+    PointsTransactionSerializer,
+    PrivateFeedbackSerializer,
+    RewardSerializer,
+    VisitSerializer,
+    get_customer_points_balance,
+)
+
+
+class CustomerIdentifySerializer(serializers.Serializer):
+    phone_e164 = serializers.CharField(max_length=20)
+    marketing_opt_in = serializers.BooleanField(required=False, default=False)
+    referral_code = serializers.CharField(max_length=16, required=False, allow_blank=True)
+
+
+class PublicCustomerIdentifyView(PublicVenueMixin, APIView):
+    """
+    POST /api/public/venues/<slug>/customers/identify/
+
+    Identifies or registers a customer for this venue via phone (+216) and returns:
+    - Points wallet balance, reward tiers, recent point transactions, personal referral code
+    - Legacy stamp progress & unredeemed rewards (backwards-compatible)
+    """
+
+    def post(self, request, slug: str):
+        venue = self.get_public_venue()
+        ser = CustomerIdentifySerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+
+        phone = ser.validated_data["phone_e164"].strip()
+        ref_code = (ser.validated_data.get("referral_code") or "").strip().upper()
+
+        customer, created = Customer.objects.get_or_create(
+            venue=venue,
+            phone_e164=phone,
+            defaults={"marketing_opt_in": ser.validated_data["marketing_opt_in"]},
+        )
+        customer.ensure_referral_code()
+
+        if not created and "marketing_opt_in" in request.data:
+            customer.marketing_opt_in = ser.validated_data["marketing_opt_in"]
+            customer.save(update_fields=["marketing_opt_in", "updated_at"])
+
+        # Attach referrer only if new/unreferred customer and code belongs to another customer in this venue
+        if ref_code and customer.referred_by_id is None:
+            referrer = (
+                Customer.objects.for_venue(venue.id)
+                .filter(referral_code=ref_code)
+                .exclude(id=customer.id)
+                .first()
+            )
+            if referrer is not None:
+                customer.referred_by = referrer
+                customer.save(update_fields=["referred_by", "updated_at"])
+
+        program = LoyaltyProgram.objects.for_venue(venue.id).first()
+        confirmed_visits = (
+            Visit.objects.for_venue(venue.id)
+            .filter(customer=customer, status=Visit.Status.CONFIRMED)
+            .count()
+        )
+        unredeemed_rewards = Reward.objects.for_venue(venue.id).filter(
+            customer=customer,
+            redeemed_at__isnull=True,
+        )
+
+        stamps_required = program.stamps_required if program else 0
+        current_stamps = (
+            confirmed_visits % stamps_required if stamps_required > 0 else confirmed_visits
+        )
+
+        points_balance = get_customer_points_balance(venue.id, customer.id)
+        reward_tiers = LoyaltyRewardTier.objects.for_venue(venue.id).filter(is_active=True)
+        recent_txs = PointsTransaction.objects.for_venue(venue.id).filter(
+            customer=customer
+        )[:10]
+
+        return Response(
+            {
+                "customer": CustomerSerializer(customer).data,
+                "loyalty_program": (
+                    LoyaltyProgramSerializer(program).data if program else None
+                ),
+                "points_balance": points_balance,
+                "reward_tiers": LoyaltyRewardTierSerializer(reward_tiers, many=True).data,
+                "recent_transactions": PointsTransactionSerializer(
+                    recent_txs, many=True
+                ).data,
+                "confirmed_visits": confirmed_visits,
+                "current_stamps": current_stamps,
+                "unredeemed_rewards": RewardSerializer(unredeemed_rewards, many=True).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class PublicPointsRequestView(PublicVenueMixin, APIView):
+    """
+    POST /api/public/venues/<slug>/loyalty/request/
+
+    Customer submits a PENDING points request (`visit`, `purchase`, or `redeem`).
+    NEVER auto-confirms — staff must validate at the counter to prevent fraud.
+    """
+
+    def post(self, request, slug: str):
+        venue = self.get_public_venue()
+        phone = str(request.data.get("phone_e164") or "").strip()
+        kind = str(request.data.get("kind") or "visit").strip().lower()
+        reward_tier_id = request.data.get("reward_tier_id")
+
+        if not phone:
+            raise serializers.ValidationError({"phone_e164": "Numéro de téléphone requis."})
+        if kind not in {"visit", "purchase", "redeem"}:
+            raise serializers.ValidationError(
+                {"kind": "Action non autorisée (visit, purchase ou redeem uniquement)."}
+            )
+
+        program = LoyaltyProgram.objects.for_venue(venue.id).first()
+        if not program or not program.is_active:
+            return Response(
+                {"detail": "Le programme de fidélité n'est pas actif pour cet établissement."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        customer, _ = Customer.objects.get_or_create(venue=venue, phone_e164=phone)
+        customer.ensure_referral_code()
+
+        # Anti-spam cooldown: max 1 pending visit/purchase request per 10 minutes
+        cooldown_since = timezone.now() - timedelta(minutes=10)
+        if kind in {"visit", "purchase"}:
+            if (
+                PointsTransaction.objects.for_venue(venue.id)
+                .filter(
+                    customer=customer,
+                    kind=kind,
+                    status=PointsTransaction.Status.PENDING,
+                    created_at__gte=cooldown_since,
+                )
+                .exists()
+            ):
+                return Response(
+                    {
+                        "detail": "Vous avez déjà une demande en attente de validation au comptoir."
+                    },
+                    status=status.HTTP_200_OK,
+                )
+
+            delta = (
+                program.points_per_purchase
+                if kind == "purchase"
+                else program.points_per_visit
+            )
+            expires_at = (
+                timezone.now() + timedelta(days=program.points_expiry_days)
+                if program.points_expiry_days > 0
+                else None
+            )
+            tx = PointsTransaction.objects.create(
+                venue=venue,
+                customer=customer,
+                delta=delta,
+                kind=kind,
+                status=PointsTransaction.Status.PENDING,
+                expires_at=expires_at,
+            )
+            return Response(
+                PointsTransactionSerializer(tx).data,
+                status=status.HTTP_201_CREATED,
+            )
+
+        # Redeem reward tier request (verified balance check, still pending staff validation)
+        tier = (
+            LoyaltyRewardTier.objects.for_venue(venue.id)
+            .filter(id=reward_tier_id, is_active=True)
+            .first()
+        )
+        if tier is None:
+            raise serializers.ValidationError({"reward_tier_id": "Récompense introuvable."})
+
+        balance = get_customer_points_balance(venue.id, customer.id)
+        if balance < tier.points_cost:
+            return Response(
+                {
+                    "detail": f"Solde insuffisant ({balance} pts sur {tier.points_cost} pts requis)."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        tx = PointsTransaction.objects.create(
+            venue=venue,
+            customer=customer,
+            reward_tier=tier,
+            delta=-int(tier.points_cost),
+            kind=PointsTransaction.Kind.REDEEM,
+            status=PointsTransaction.Status.PENDING,
+            note=tier.title_fr,
+        )
+        return Response(
+            PointsTransactionSerializer(tx).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class PublicPrivateFeedbackView(PublicVenueMixin, APIView):
+    """
+    POST /api/public/venues/<slug>/feedback/
+
+    Collects private customer survey feedback (overall/service/food 1..5 + comment).
+    Optionally awards configured `points_per_survey` (max 1x per 30 days, NEVER tied to Google Maps).
+    """
+
+    def post(self, request, slug: str):
+        venue = self.get_public_venue()
+        phone = str(request.data.get("phone_e164") or "").strip()
+        comment = str(request.data.get("comment") or "").strip()[:1000]
+
+        def _parse_rating(val, required=False):
+            if val in (None, ""):
+                if required:
+                    raise serializers.ValidationError({"overall_rating": "Note globale requise (1-5)."})
+                return None
+            try:
+                num = int(val)
+            except (TypeError, ValueError):
+                raise serializers.ValidationError({"rating": "La note doit être entre 1 et 5."})
+            if not 1 <= num <= 5:
+                raise serializers.ValidationError({"rating": "La note doit être entre 1 et 5."})
+            return num
+
+        overall = _parse_rating(request.data.get("overall_rating"), required=True)
+        service = _parse_rating(request.data.get("service_rating"))
+        food = _parse_rating(request.data.get("food_rating"))
+
+        customer = None
+        points_awarded = 0
+        if phone:
+            customer, _ = Customer.objects.get_or_create(venue=venue, phone_e164=phone)
+            customer.ensure_referral_code()
+
+        fb = PrivateFeedback.objects.create(
+            venue=venue,
+            customer=customer,
+            overall_rating=overall,
+            service_rating=service,
+            food_rating=food,
+            comment=comment,
+        )
+
+        # Award survey points at most once every 30 days per customer
+        if customer is not None:
+            program = LoyaltyProgram.objects.for_venue(venue.id).first()
+            if program and program.is_active and program.points_per_survey > 0:
+                recent_survey = (
+                    PointsTransaction.objects.for_venue(venue.id)
+                    .filter(
+                        customer=customer,
+                        kind=PointsTransaction.Kind.SURVEY,
+                        status=PointsTransaction.Status.CONFIRMED,
+                        created_at__gte=timezone.now() - timedelta(days=30),
+                    )
+                    .exists()
+                )
+                if not recent_survey:
+                    expires_at = (
+                        timezone.now() + timedelta(days=program.points_expiry_days)
+                        if program.points_expiry_days > 0
+                        else None
+                    )
+                    PointsTransaction.objects.create(
+                        venue=venue,
+                        customer=customer,
+                        delta=program.points_per_survey,
+                        kind=PointsTransaction.Kind.SURVEY,
+                        status=PointsTransaction.Status.CONFIRMED,
+                        note="Sondage satisfaction privé",
+                        expires_at=expires_at,
+                    )
+                    points_awarded = program.points_per_survey
+
+        return Response(
+            {
+                "feedback": PrivateFeedbackSerializer(fb).data,
+                "points_awarded": points_awarded,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class PublicVisitRequestView(PublicVenueMixin, APIView):
+    """
+    POST /api/public/venues/<slug>/visits/request/
+
+    Customer requests a loyalty stamp. Always created as `pending` — only
+    verified venue staff/owners can confirm it. Prevents duplicate pending
+    visit spam within a 10-minute cooldown window.
+    """
+
+    def post(self, request, slug: str):
+        venue = self.get_public_venue()
+        phone_e164 = request.data.get("phone_e164")
+        if not phone_e164:
+            raise serializers.ValidationError({"phone_e164": "phone_e164 is required."})
+
+        customer, _ = Customer.objects.get_or_create(
+            venue=venue,
+            phone_e164=phone_e164,
+        )
+
+        cooldown_since = timezone.now() - timedelta(minutes=10)
+        existing_pending = (
+            Visit.objects.for_venue(venue.id)
+            .filter(
+                customer=customer,
+                status=Visit.Status.PENDING,
+                created_at__gte=cooldown_since,
+            )
+            .first()
+        )
+        if existing_pending is not None:
+            return Response(
+                {
+                    "detail": "You already have a pending stamp request awaiting staff confirmation.",
+                    "visit": VisitSerializer(existing_pending).data,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        tag_id = request.data.get("tag_id")
+        tag = None
+        if tag_id:
+            tag = Tag.objects.for_venue(venue.id).filter(id=tag_id).first()
+            if tag is None:
+                raise serializers.ValidationError({"tag_id": "Invalid tag for this venue."})
+
+        visit = Visit.objects.create(
+            venue=venue,
+            customer=customer,
+            tag=tag,
+            status=Visit.Status.PENDING,
+        )
+        return Response(VisitSerializer(visit).data, status=status.HTTP_201_CREATED)
+
+
+class PublicItemRatingView(PublicVenueMixin, APIView):
+    """
+    POST /api/public/venues/<slug>/ratings/
+
+    Customer submits or updates a 1..5 rating for an item belonging to this venue.
+    """
+
+    def post(self, request, slug: str):
+        venue = self.get_public_venue()
+        phone_e164 = request.data.get("phone_e164")
+        item_id = request.data.get("item_id")
+        rating = request.data.get("rating")
+
+        if not phone_e164:
+            raise serializers.ValidationError({"phone_e164": "phone_e164 is required."})
+        try:
+            rating_int = int(rating)
+        except (TypeError, ValueError):
+            raise serializers.ValidationError({"rating": "rating must be an integer 1..5."})
+        if not 1 <= rating_int <= 5:
+            raise serializers.ValidationError({"rating": "rating must be between 1 and 5."})
+
+        item = Item.objects.for_venue(venue.id).filter(id=item_id).first()
+        if item is None:
+            raise serializers.ValidationError({"item_id": "Item not found for this venue."})
+
+        customer, _ = Customer.objects.get_or_create(
+            venue=venue,
+            phone_e164=phone_e164,
+        )
+        obj, created = ItemRating.objects.update_or_create(
+            venue=venue,
+            item=item,
+            customer=customer,
+            defaults={"rating": rating_int},
+        )
+        return Response(
+            ItemRatingSerializer(obj).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+class PublicRatingsSummaryView(PublicVenueMixin, APIView):
+    """
+    GET /api/public/venues/<slug>/ratings/summary/
+
+    Returns aggregated average rating and count per item for the venue's public menu.
+    """
+
+    def get(self, request, slug: str):
+        venue = self.get_public_venue()
+        summary = list(
+            ItemRating.objects.for_venue(venue.id)
+            .values("item_id")
+            .annotate(avg_rating=Avg("rating"), rating_count=Count("id"))
+        )
+        return Response({"venue_slug": venue.slug, "items": summary})

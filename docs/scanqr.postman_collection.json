@@ -1,0 +1,812 @@
+{
+  "info": {
+    "name": "ScanQR Multi-Tenant API",
+    "description": "Complete API collection for ScanQR (Auth JWT, Public Café & Customer Flows, Owner/Staff Dashboard, and Platform Admin). Import directly into Postman, Bruno, Insomnia, or Thunder Client.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:8000" },
+    { "key": "frontend_origin", "value": "http://cafe-atlas.localhost:3000" },
+    { "key": "access_token", "value": "" },
+    { "key": "refresh_token", "value": "" },
+    { "key": "admin_access_token", "value": "" },
+    { "key": "venue_slug", "value": "cafe-atlas" },
+    { "key": "venue_id", "value": "00000000-0000-0000-0000-000000000001" },
+    { "key": "menu_id", "value": "00000000-0000-0000-0000-000000000002" },
+    { "key": "category_id", "value": "00000000-0000-0000-0000-000000000003" },
+    { "key": "item_id", "value": "00000000-0000-0000-0000-000000000004" },
+    { "key": "variant_id", "value": "00000000-0000-0000-0000-000000000005" },
+    { "key": "media_id", "value": "00000000-0000-0000-0000-000000000006" },
+    { "key": "section_id", "value": "00000000-0000-0000-0000-000000000007" },
+    { "key": "tag_id", "value": "00000000-0000-0000-0000-000000000008" },
+    { "key": "tag_code", "value": "ATLAS-T01" },
+    { "key": "visit_id", "value": "00000000-0000-0000-0000-000000000009" },
+    { "key": "reward_id", "value": "00000000-0000-0000-0000-000000000010" },
+    { "key": "order_id", "value": "00000000-0000-0000-0000-000000000011" },
+    { "key": "invoice_id", "value": "00000000-0000-0000-0000-000000000012" },
+    { "key": "user_id", "value": "00000000-0000-0000-0000-000000000013" }
+  ],
+  "item": [
+    {
+      "name": "01. Health & OpenAPI Docs",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Origin", "value": "{{frontend_origin}}" }
+            ],
+            "url": "{{base_url}}/api/health/"
+          }
+        },
+        {
+          "name": "OpenAPI Schema (JSON/YAML)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/api/schema/"
+          }
+        },
+        {
+          "name": "Swagger UI Docs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/docs/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. Auth & Accounts (JWT)",
+      "item": [
+        {
+          "name": "Register Owner (+ Optional First Venue)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_e164\": \"+212612345678\",\n  \"email\": \"owner@cafeatlas.ma\",\n  \"password\": \"StrongPassword!2026\",\n  \"venue_name\": \"Cafe Atlas\",\n  \"venue_slug\": \"cafe-atlas\",\n  \"default_lang\": \"ar\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/register/"
+          }
+        },
+        {
+          "name": "Login (Returns JWT Access + Refresh)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_e164\": \"+212612345678\",\n  \"password\": \"StrongPassword!2026\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/login/"
+          }
+        },
+        {
+          "name": "Refresh JWT Token (Rotates & Blacklists Old)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh\": \"{{refresh_token}}\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/token/refresh/"
+          }
+        },
+        {
+          "name": "Get Current User & Memberships (Me)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/auth/me/"
+          }
+        },
+        {
+          "name": "Update Current User Profile",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"new-owner@cafeatlas.ma\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/me/"
+          }
+        },
+        {
+          "name": "Change Password",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"old_password\": \"StrongPassword!2026\",\n  \"new_password\": \"EvenStrongerPass!2027\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/change-password/"
+          }
+        },
+        {
+          "name": "Logout (Blacklists Refresh Token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh\": \"{{refresh_token}}\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/logout/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. Public Venue & Customer Flows",
+      "item": [
+        {
+          "name": "List Public Plans",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/public/plans/"
+          }
+        },
+        {
+          "name": "List Public Themes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/public/themes/"
+          }
+        },
+        {
+          "name": "Get Public Venue Info",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Origin", "value": "{{frontend_origin}}" }
+            ],
+            "url": "{{base_url}}/api/public/venues/{{venue_slug}}/"
+          }
+        },
+        {
+          "name": "Get Public Venue Menu (Arabic RTL)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Origin", "value": "{{frontend_origin}}" }
+            ],
+            "url": "{{base_url}}/api/public/venues/{{venue_slug}}/menu/?lang=ar"
+          }
+        },
+        {
+          "name": "Get Public One-Page Site (Arabic RTL)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Origin", "value": "{{frontend_origin}}" }
+            ],
+            "url": "{{base_url}}/api/public/venues/{{venue_slug}}/site/?lang=ar"
+          }
+        },
+        {
+          "name": "Record QR/NFC Tag Scan (/t/[code])",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source\": \"qr\",\n  \"visitor_id\": \"11111111-1111-1111-1111-111111111111\"\n}"
+            },
+            "url": "{{base_url}}/api/public/tags/{{tag_code}}/scan/"
+          }
+        },
+        {
+          "name": "Track Public Engagement Event",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"item_view\",\n  \"item_id\": \"{{item_id}}\"\n}"
+            },
+            "url": "{{base_url}}/api/public/venues/{{venue_slug}}/events/"
+          }
+        },
+        {
+          "name": "Customer Identify & Loyalty Progress",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_e164\": \"+212655112233\",\n  \"marketing_opt_in\": true\n}"
+            },
+            "url": "{{base_url}}/api/public/venues/{{venue_slug}}/customers/identify/"
+          }
+        },
+        {
+          "name": "Customer Request Loyalty Stamp (Pending)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_e164\": \"+212655112233\",\n  \"tag_id\": \"{{tag_id}}\"\n}"
+            },
+            "url": "{{base_url}}/api/public/venues/{{venue_slug}}/visits/request/"
+          }
+        },
+        {
+          "name": "Customer Rate Item (1 to 5)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_e164\": \"+212655112233\",\n  \"item_id\": \"{{item_id}}\",\n  \"rating\": 5\n}"
+            },
+            "url": "{{base_url}}/api/public/venues/{{venue_slug}}/ratings/"
+          }
+        },
+        {
+          "name": "Get Venue Public Ratings Summary",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/public/venues/{{venue_slug}}/ratings/summary/"
+          }
+        },
+        {
+          "name": "Place Public Table Order (Server-Priced)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tag_id\": \"{{tag_id}}\",\n  \"table_label\": \"Table 4\",\n  \"items\": [\n    {\n      \"item_id\": \"{{item_id}}\",\n      \"variant_id\": \"{{variant_id}}\",\n      \"quantity\": 2\n    }\n  ]\n}"
+            },
+            "url": "{{base_url}}/api/public/venues/{{venue_slug}}/orders/"
+          }
+        },
+        {
+          "name": "Track Public Table Order Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/public/venues/{{venue_slug}}/orders/{{order_id}}/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. Owner & Staff Dashboard (Tenant-Scoped)",
+      "item": [
+        {
+          "name": "List My Venues",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/me/venues/"
+          }
+        },
+        {
+          "name": "Get Venue Settings",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/venues/{{venue_id}}/"
+          }
+        },
+        {
+          "name": "Update Venue Settings (Owner Only)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Cafe Atlas Roastery\",\n  \"default_lang\": \"ar\",\n  \"timezone\": \"Africa/Casablanca\",\n  \"theme_code\": \"modern\",\n  \"animations_enabled\": true\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/"
+          }
+        },
+        {
+          "name": "Add Staff Member (Owner Only)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_id\": \"{{user_id}}\",\n  \"role\": \"staff\"\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/members/"
+          }
+        },
+        {
+          "name": "Create Media Metadata (Scoped Prefix)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"image\",\n  \"storage_key\": \"venues/{{venue_id}}/espresso/main.webp\",\n  \"thumb_key\": \"venues/{{venue_id}}/espresso/thumb.webp\",\n  \"alt_text\": { \"ar\": \"إسبريسو\", \"en\": \"Espresso\" }\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/media/"
+          }
+        },
+        {
+          "name": "Create Menu",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Main Menu\",\n  \"is_active\": true\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/menus/"
+          }
+        },
+        {
+          "name": "Create Category",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"menu_id\": \"{{menu_id}}\",\n  \"sort_order\": 1\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/categories/"
+          }
+        },
+        {
+          "name": "Upsert Category Translation",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lang\": \"ar\",\n  \"name\": \"مشروبات ساخنة\"\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/categories/{{category_id}}/translations/"
+          }
+        },
+        {
+          "name": "Create Menu Item",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": \"{{category_id}}\",\n  \"price\": \"25.00\",\n  \"is_available\": true,\n  \"is_featured\": true,\n  \"labels\": [\"hot\", \"signature\"]\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/items/"
+          }
+        },
+        {
+          "name": "Upsert Item Translation",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lang\": \"ar\",\n  \"name\": \"إسبريسو أطلس\",\n  \"description\": \"قهوة محمصة طازجة\",\n  \"ingredients\": \"حبوب أرابيكا 100%\"\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/items/{{item_id}}/translations/"
+          }
+        },
+        {
+          "name": "Attach Media to Item",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"media_id\": \"{{media_id}}\",\n  \"is_primary\": true\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/items/{{item_id}}/media/"
+          }
+        },
+        {
+          "name": "Toggle Item Availability (Staff or Owner)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/venues/{{venue_id}}/items/{{item_id}}/toggle-availability/"
+          }
+        },
+        {
+          "name": "Create Item Variant (Size)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"item_id\": \"{{item_id}}\",\n  \"price\": \"32.00\"\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/item-variants/"
+          }
+        },
+        {
+          "name": "Upsert Variant Translation",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lang\": \"ar\",\n  \"name\": \"كبير\"\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/item-variants/{{variant_id}}/translations/"
+          }
+        },
+        {
+          "name": "Create One-Page Site Section",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"hero\",\n  \"sort_order\": 1,\n  \"is_visible\": true\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/sections/"
+          }
+        },
+        {
+          "name": "Upsert Site Section Translation",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lang\": \"ar\",\n  \"title\": \"مرحبا بكم في مقهى أطلس\",\n  \"body\": \"أجود أنواع القهوة المختصة يوميا\"\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/sections/{{section_id}}/translations/"
+          }
+        },
+        {
+          "name": "Add Venue Social / Map Link",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"instagram\",\n  \"url\": \"https://instagram.com/cafeatlas\"\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/links/"
+          }
+        },
+        {
+          "name": "Update Venue Location",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"address\": \"123 Boulevard Mohammed V, Casablanca\",\n  \"latitude\": \"33.573110\",\n  \"longitude\": \"-7.589843\"\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/location/"
+          }
+        },
+        {
+          "name": "Add Opening Hour (weekday 0..6)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"weekday\": 1,\n  \"opens_at\": \"08:00:00\",\n  \"closes_at\": \"23:00:00\"\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/opening-hours/"
+          }
+        },
+        {
+          "name": "Create QR/NFC Tag",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"ATLAS-T01\",\n  \"kind\": \"qr\",\n  \"table_label\": \"Table 1\",\n  \"open_section\": \"menu\"\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/tags/"
+          }
+        },
+        {
+          "name": "Get Venue Analytics Stats",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/venues/{{venue_id}}/stats/?days=30"
+          }
+        },
+        {
+          "name": "Configure Loyalty Program",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stamps_required\": 8,\n  \"reward_text\": \"1 Free Espresso or Cappuccino\"\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/loyalty-program/"
+          }
+        },
+        {
+          "name": "List Pending Loyalty Visits (Staff Screen)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/venues/{{venue_id}}/visits/?status=pending"
+          }
+        },
+        {
+          "name": "Confirm Customer Visit Stamp (Auto-Mints Reward)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/venues/{{venue_id}}/visits/{{visit_id}}/confirm/"
+          }
+        },
+        {
+          "name": "Reject Customer Visit Stamp",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/venues/{{venue_id}}/visits/{{visit_id}}/reject/"
+          }
+        },
+        {
+          "name": "Redeem Customer Reward (Staff Screen)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/venues/{{venue_id}}/rewards/{{reward_id}}/redeem/"
+          }
+        },
+        {
+          "name": "List Kitchen Orders (Filter by Status)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/venues/{{venue_id}}/orders/?status=pending"
+          }
+        },
+        {
+          "name": "Update Kitchen Order Status",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"confirmed\"\n}"
+            },
+            "url": "{{base_url}}/api/venues/{{venue_id}}/orders/{{order_id}}/status/"
+          }
+        },
+        {
+          "name": "List Venue Invoices (Owner Read-Only)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/venues/{{venue_id}}/invoices/"
+          }
+        },
+        {
+          "name": "List Venue Cash Payments (Owner Read-Only)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/venues/{{venue_id}}/payments/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05. Platform Admin (IsPlatformAdmin Only)",
+      "item": [
+        {
+          "name": "Create Plan",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"enterprise\",\n  \"name\": \"Enterprise\",\n  \"price_monthly\": \"899.00\",\n  \"max_venues\": 10,\n  \"features\": { \"menu\": true, \"loyalty\": true, \"ordering\": true }\n}"
+            },
+            "url": "{{base_url}}/api/admin/plans/"
+          }
+        },
+        {
+          "name": "Suspend Venue",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_access_token}}" }
+            ],
+            "url": "{{base_url}}/api/admin/venues/{{venue_id}}/suspend/"
+          }
+        },
+        {
+          "name": "Activate Venue",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_access_token}}" }
+            ],
+            "url": "{{base_url}}/api/admin/venues/{{venue_id}}/activate/"
+          }
+        },
+        {
+          "name": "Create Cash Subscription",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"venue\": \"{{venue_id}}\",\n  \"plan\": \"growth\",\n  \"status\": \"active\",\n  \"current_period_end\": \"2026-12-31\"\n}"
+            },
+            "url": "{{base_url}}/api/admin/subscriptions/"
+          }
+        },
+        {
+          "name": "Create Invoice",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"venue\": \"{{venue_id}}\",\n  \"invoice_no\": \"INV-2026-0001\",\n  \"amount\": \"299.00\",\n  \"status\": \"unpaid\"\n}"
+            },
+            "url": "{{base_url}}/api/admin/invoices/"
+          }
+        },
+        {
+          "name": "Record Cash Payment (Auto-Marks Invoice Paid)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"invoice\": \"{{invoice_id}}\",\n  \"amount\": \"299.00\",\n  \"receipt_no\": \"CASH-2026-0001\"\n}"
+            },
+            "url": "{{base_url}}/api/admin/payments/"
+          }
+        },
+        {
+          "name": "Void Unpaid Invoice",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_access_token}}" }
+            ],
+            "url": "{{base_url}}/api/admin/invoices/{{invoice_id}}/void/"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,312 @@
+erDiagram
+
+    %% ---------- Core ----------
+    plans {
+        text code PK
+        text name
+        numeric price_monthly
+        int max_venues
+        jsonb features
+    }
+    site_themes {
+        text code PK
+        text name
+        jsonb config
+    }
+    venues {
+        uuid id PK
+        text slug UK
+        text name
+        text default_lang
+        text timezone
+        text theme_code FK
+        text plan_code FK
+        text status
+        bool animations_enabled
+    }
+    users {
+        uuid id PK
+        text email
+        text phone_e164 UK
+        text password_hash
+        bool is_platform_admin
+        bool is_active
+    }
+    venue_members {
+        uuid venue_id PK, FK
+        uuid user_id PK, FK
+        text role "owner or staff"
+    }
+
+    %% ---------- Media ----------
+    media {
+        uuid id PK
+        uuid venue_id FK
+        text kind "image or video"
+        text storage_key
+        text thumb_key
+        jsonb alt_text
+    }
+
+    %% ---------- Menu ----------
+    menus {
+        uuid id PK
+        uuid venue_id FK
+        text name
+        bool is_active
+    }
+    categories {
+        uuid id PK
+        uuid venue_id FK
+        uuid menu_id FK
+        int sort_order
+    }
+    category_translations {
+        uuid category_id PK, FK
+        text lang PK
+        text name
+    }
+    items {
+        uuid id PK
+        uuid venue_id FK
+        uuid category_id FK
+        numeric price
+        bool is_available
+        bool is_featured
+        text_array labels "hot, cold, vegan..."
+    }
+    item_translations {
+        uuid item_id PK, FK
+        text lang PK
+        text name
+        text description
+        text ingredients
+    }
+    item_media {
+        uuid item_id PK, FK
+        uuid media_id PK, FK
+        bool is_primary
+    }
+    item_variants {
+        uuid id PK
+        uuid item_id FK
+        numeric price
+    }
+    item_variant_translations {
+        uuid variant_id PK, FK
+        text lang PK
+        text name
+    }
+
+    %% ---------- One-page site ----------
+    site_sections {
+        uuid id PK
+        uuid venue_id FK
+        text type "hero, menu, gallery..."
+        int sort_order
+        bool is_visible
+        uuid cover_media_id FK
+    }
+    site_section_translations {
+        uuid section_id PK, FK
+        text lang PK
+        text title
+        text body
+    }
+    section_media {
+        uuid section_id PK, FK
+        uuid media_id PK, FK
+        int sort_order
+    }
+    venue_links {
+        uuid id PK
+        uuid venue_id FK
+        text kind "instagram, maps..."
+        text url
+    }
+    venue_locations {
+        uuid venue_id PK, FK
+        text address
+        numeric latitude
+        numeric longitude
+    }
+    opening_hours {
+        uuid id PK
+        uuid venue_id FK
+        int weekday
+        time opens_at
+        time closes_at
+    }
+
+    %% ---------- Smart links and tracking ----------
+    tags {
+        uuid id PK
+        uuid venue_id FK
+        text code UK
+        text kind "qr or nfc"
+        text table_label
+        text open_section
+    }
+    scans {
+        bigint id PK
+        uuid venue_id FK
+        uuid tag_id FK
+        text source
+        uuid visitor_id
+        timestamptz scanned_at
+    }
+    engagement_events {
+        bigint id PK
+        uuid venue_id FK
+        uuid customer_id FK
+        uuid link_id FK
+        uuid section_id FK
+        uuid item_id FK
+        text kind "page_view, link_click, item_view"
+    }
+
+    %% ---------- Customers and loyalty ----------
+    customers {
+        uuid id PK
+        uuid venue_id FK
+        text phone_e164
+        bool marketing_opt_in
+        timestamptz last_visit_at
+    }
+    loyalty_programs {
+        uuid venue_id PK, FK
+        int stamps_required
+        text reward_text
+    }
+    visits {
+        uuid id PK
+        uuid venue_id FK
+        uuid customer_id FK
+        uuid tag_id FK
+        text status "pending, confirmed, rejected"
+        uuid confirmed_by FK
+    }
+    rewards {
+        uuid id PK
+        uuid venue_id FK
+        uuid customer_id FK
+        timestamptz redeemed_at
+        uuid redeemed_by FK
+    }
+    item_ratings {
+        uuid id PK
+        uuid venue_id FK
+        uuid item_id FK
+        uuid customer_id FK
+        int rating "1 to 5"
+    }
+
+    %% ---------- Orders ----------
+    orders {
+        uuid id PK
+        uuid venue_id FK
+        uuid tag_id FK
+        uuid customer_id FK
+        text table_label
+        text status
+        numeric total
+    }
+    order_items {
+        uuid id PK
+        uuid order_id FK
+        uuid item_id FK
+        text name_snapshot
+        numeric unit_price
+        int quantity
+    }
+
+    %% ---------- Billing (cash only) ----------
+    subscriptions {
+        uuid id PK
+        uuid venue_id FK
+        text plan_code FK
+        text status
+        date current_period_end
+    }
+    invoices {
+        uuid id PK
+        uuid venue_id FK
+        uuid subscription_id FK
+        text invoice_no UK
+        numeric amount
+        text status
+    }
+    payments {
+        uuid id PK
+        uuid venue_id FK
+        uuid invoice_id FK
+        numeric amount
+        text method "cash"
+        text receipt_no UK
+        uuid received_by FK
+    }
+
+    %% ---------- Relationships: core ----------
+    plans ||--o{ venues : "plan_code"
+    site_themes ||--o{ venues : "theme_code"
+    venues ||--o{ venue_members : "has"
+    users ||--o{ venue_members : "belongs to"
+
+    %% ---------- Relationships: media and menu ----------
+    venues ||--o{ media : "owns"
+    venues ||--o{ menus : "has"
+    menus ||--o{ categories : "contains"
+    categories ||--o{ category_translations : "named in"
+    categories ||--o{ items : "contains"
+    items ||--o{ item_translations : "described in"
+    items ||--o{ item_media : "shown with"
+    media ||--o{ item_media : "used by"
+    items ||--o{ item_variants : "has sizes"
+    item_variants ||--o{ item_variant_translations : "named in"
+
+    %% ---------- Relationships: one-page site ----------
+    venues ||--o{ site_sections : "page sections"
+    site_sections ||--o{ site_section_translations : "text in"
+    site_sections ||--o{ section_media : "shows"
+    media ||--o{ section_media : "used by"
+    media |o--o{ site_sections : "cover"
+    venues ||--o{ venue_links : "has"
+    venues ||--o| venue_locations : "located at"
+    venues ||--o{ opening_hours : "open"
+
+    %% ---------- Relationships: tracking ----------
+    venues ||--o{ tags : "prints"
+    tags |o--o{ scans : "scanned as"
+    venues ||--o{ scans : "receives"
+    venues ||--o{ engagement_events : "receives"
+    venue_links |o--o{ engagement_events : "clicked"
+    site_sections |o--o{ engagement_events : "viewed"
+    items |o--o{ engagement_events : "viewed"
+    customers |o--o{ engagement_events : "by"
+
+    %% ---------- Relationships: customers and loyalty ----------
+    venues ||--o{ customers : "has"
+    venues ||--o| loyalty_programs : "runs"
+    customers ||--o{ visits : "requests stamps"
+    tags |o--o{ visits : "at"
+    users |o--o{ visits : "confirms"
+    customers ||--o{ rewards : "earns"
+    users |o--o{ rewards : "redeems"
+    items ||--o{ item_ratings : "rated"
+    customers ||--o{ item_ratings : "gives"
+
+    %% ---------- Relationships: orders ----------
+    venues ||--o{ orders : "receives"
+    tags |o--o{ orders : "from table"
+    customers |o--o{ orders : "places"
+    orders ||--o{ order_items : "contains"
+    items |o--o{ order_items : "ordered as"
+
+    %% ---------- Relationships: billing ----------
+    venues ||--o{ subscriptions : "subscribes"
+    plans ||--o{ subscriptions : "on plan"
+    venues ||--o{ invoices : "billed"
+    subscriptions |o--o{ invoices : "generates"
+    invoices ||--o{ payments : "paid by"
+    venues ||--o{ payments : "pays"
+    users |o--o{ payments : "received by"

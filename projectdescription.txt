@@ -1,0 +1,45 @@
+My estimate is **about 28 to 34 weeks (7 to 8 months)** for the full application, working alone and full-time. That's roughly 1,200 to 1,400 hours. It's up from my earlier 23 to 26 weeks because of the richer menu, ratings, and fuller one-page site. Expect an error of about 30 to 50 percent, and it depends on your experience with the stack.
+
+## Breakdown (solo, full-time)
+
+| Part | Weeks |
+|---|---|
+| Project setup, login, languages with Arabic RTL, deploy | 2 |
+| Menu editor and rich items (photos, tags, explanations) | 3 |
+| One-page site (sections, themes, links, map, hours, photo handling) | 3 |
+| QR/NFC smart links, scan tracking, stats | 2 |
+| Owner dashboard, menu import from photo or PDF | 2 |
+| Customer phone login, loyalty stamps, staff screen | 3 |
+| Reviews, follow buttons, item ratings | 2 to 3 |
+| WhatsApp integration, reminders, weekly report | 3 to 4 |
+| Table ordering and kitchen screen | 4 to 5 |
+| Staff roles, plans, cash billing, admin panel | 2 to 3 |
+| Security, testing, speed on slow phones | 3 |
+| **Total** | **29 to 33** |
+
+## How long for different setups
+
+- **Full-time alone:** about 7 to 8 months.
+- **Part-time (about 20 hours a week):** roughly double, so 14 to 16 months.
+- **Two developers:** maybe 4 to 5 months. It isn't half, because they need to coordinate.
+
+## Don't wait for the end to sell
+
+Release in stages so you can earn and learn sooner:
+
+1. **Weeks 1 to 10, first release:** menu, one-page site, smart links, and dashboard. You can start the pilot cafés and charge setup fees here.
+2. **Weeks 11 to 20, growth features:** loyalty, reviews, ratings, WhatsApp, weekly report. This is the Growth plan.
+3. **Weeks 21 to 32, completion:** ordering, roles, hardening, and billing polish for the Pro plan.
+
+Ordering is the safest to postpone, since competitors already cover it and your edge is the clear menu and the growth loop.
+
+## Not counted in the dev time
+
+- Field work and owner interviews.
+- Onboarding each café (menu entry, photos, printing cards).
+- WhatsApp Business verification, which can take a while.
+- Support once venues go live.
+
+I haven't included any speedup from AI coding tools, because I can't promise it. It might shorten some parts, but plan without it.
+
+Would you build this full-time, or alongside other work? That's the biggest factor in your real calendar.
