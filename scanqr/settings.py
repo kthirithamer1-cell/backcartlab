@@ -70,6 +70,7 @@ INSTALLED_APPS = [
     "apps.loyalty",
     "apps.orders",
     "apps.billing",
+    "apps.biolink",
 ]
 
 AUTH_USER_MODEL = "core.User"

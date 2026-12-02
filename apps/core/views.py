@@ -173,6 +173,11 @@ class PublicVenueDetailView(PublicVenueMixin, APIView):
 class CreateMyVenueSerializer(drf_serializers.Serializer):
     name = drf_serializers.CharField(max_length=160)
     slug = drf_serializers.SlugField(max_length=50, validators=[validate_venue_slug])
+    business_type = drf_serializers.ChoiceField(
+        choices=Venue.BusinessType.choices,
+        required=False,
+        default=Venue.BusinessType.RESTAURANT,
+    )
     default_lang = drf_serializers.CharField(max_length=10, required=False, default="ar")
 
     def validate_slug(self, value: str) -> str:
@@ -239,6 +244,9 @@ class MyVenuesListView(generics.ListCreateAPIView):
             venue = Venue.objects.create(
                 name=data["name"],
                 slug=data["slug"],
+                business_type=data.get(
+                    "business_type", Venue.BusinessType.RESTAURANT
+                ),
                 default_lang=data.get("default_lang", "ar"),
                 plan=default_plan,
                 theme=default_theme,

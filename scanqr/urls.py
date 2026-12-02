@@ -14,6 +14,15 @@ from apps.billing.admin_views import (
     AdminSubscriptionViewSet,
 )
 from apps.billing.views import InvoiceViewSet, PaymentViewSet, SubscriptionViewSet
+from apps.biolink.views import (
+    BusinessProfileView,
+    ProfileAnalyticsView,
+    ProfileGalleryViewSet,
+    ProfileLinkViewSet,
+    ProfileOfferViewSet,
+    PublicProfileDetailView,
+    PublicProfileTrackView,
+)
 from apps.core.admin_views import (
     AdminPlanViewSet,
     AdminSiteThemeViewSet,
@@ -114,6 +123,9 @@ venue_router.register("orders", OrderViewSet, basename="venue-orders")
 venue_router.register("subscriptions", SubscriptionViewSet, basename="venue-subscriptions")
 venue_router.register("invoices", InvoiceViewSet, basename="venue-invoices")
 venue_router.register("payments", PaymentViewSet, basename="venue-payments")
+venue_router.register("profile-links", ProfileLinkViewSet, basename="venue-profile-links")
+venue_router.register("profile-gallery", ProfileGalleryViewSet, basename="venue-profile-gallery")
+venue_router.register("profile-offers", ProfileOfferViewSet, basename="venue-profile-offers")
 
 # Platform Admin API router (strictly IsPlatformAdmin)
 platform_admin_router = DefaultRouter()
@@ -157,6 +169,16 @@ urlpatterns = [
         "api/public/tags/<str:code>/scan/",
         PublicTagScanView.as_view(),
         name="public-tag-scan",
+    ),
+    path(
+        "api/public/p/<slug:slug>/",
+        PublicProfileDetailView.as_view(),
+        name="public-biolink-detail",
+    ),
+    path(
+        "api/public/p/<slug:slug>/track/",
+        PublicProfileTrackView.as_view(),
+        name="public-biolink-track",
     ),
     path(
         "api/public/invitations/<str:token>/",
@@ -274,6 +296,16 @@ urlpatterns = [
         "api/venues/<uuid:venue_id>/team-audit/",
         TeamAuditLogListView.as_view(),
         name="venue-team-audit",
+    ),
+    path(
+        "api/venues/<uuid:venue_id>/profile/",
+        BusinessProfileView.as_view(),
+        name="venue-biolink-profile",
+    ),
+    path(
+        "api/venues/<uuid:venue_id>/profile-analytics/",
+        ProfileAnalyticsView.as_view(),
+        name="venue-biolink-analytics",
     ),
     path(
         "api/venues/<uuid:venue_id>/menu/import/extract/",

@@ -42,6 +42,10 @@ class Venue(TimestampedModel):
         SUSPENDED = "suspended", "Suspended"
         PENDING = "pending", "Pending"
 
+    class BusinessType(models.TextChoices):
+        RESTAURANT = "restaurant", "Restaurant / Café"
+        BUSINESS = "business", "Entreprise / Mini-site"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     slug = models.SlugField(
         max_length=50,
@@ -49,6 +53,12 @@ class Venue(TimestampedModel):
         validators=[validate_venue_slug],
     )
     name = models.CharField(max_length=160)
+    business_type = models.CharField(
+        max_length=20,
+        choices=BusinessType.choices,
+        default=BusinessType.RESTAURANT,
+        db_index=True,
+    )
     default_lang = models.CharField(max_length=10, default="ar")
     timezone = models.CharField(max_length=64, default="UTC")
     theme = models.ForeignKey(

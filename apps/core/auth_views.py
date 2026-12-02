@@ -37,6 +37,11 @@ class RegisterSerializer(serializers.Serializer):
         allow_blank=True,
         validators=[validate_venue_slug],
     )
+    business_type = serializers.ChoiceField(
+        choices=Venue.BusinessType.choices,
+        required=False,
+        default=Venue.BusinessType.RESTAURANT,
+    )
     default_lang = serializers.CharField(max_length=10, required=False, default="ar")
 
     def validate_phone_e164(self, value: str) -> str:
@@ -103,6 +108,9 @@ class RegisterView(APIView):
                     venue = Venue.objects.create(
                         name=data["venue_name"],
                         slug=data["venue_slug"],
+                        business_type=data.get(
+                            "business_type", Venue.BusinessType.RESTAURANT
+                        ),
                         default_lang=data.get("default_lang", "ar"),
                         plan=default_plan,
                         theme=default_theme,
@@ -149,7 +157,13 @@ class LoginView(APIView):
         memberships = list(
             VenueMember.objects.filter(user=user)
             .select_related("venue")
-            .values("venue_id", "venue__slug", "venue__name", "role")
+            .values(
+                "venue_id",
+                "venue__slug",
+                "venue__name",
+                "venue__business_type",
+                "role",
+            )
         )
         return Response(
             {
@@ -219,11 +233,18 @@ class MeView(APIView):
                 "venue_id": str(m["venue_id"]),
                 "venue__slug": m["venue__slug"],
                 "venue__name": m["venue__name"],
+                "venue__business_type": m["venue__business_type"],
                 "role": m["role"],
             }
             for m in VenueMember.objects.filter(user=user)
             .select_related("venue")
-            .values("venue_id", "venue__slug", "venue__name", "role")
+            .values(
+                "venue_id",
+                "venue__slug",
+                "venue__name",
+                "venue__business_type",
+                "role",
+            )
         ]
         payload = {
             "user": UserSerializer(user).data,

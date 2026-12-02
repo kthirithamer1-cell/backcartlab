@@ -69,6 +69,12 @@ class LoyaltyProgramView(TenantContextMixin, generics.RetrieveUpdateAPIView):
         )
         return obj
 
+    def perform_update(self, serializer):
+        serializer.save()
+        from apps.biolink.views import invalidate_public_profile_cache
+
+        invalidate_public_profile_cache(self.venue.slug)
+
 
 class LoyaltyRewardTierViewSet(TenantContextMixin, viewsets.ModelViewSet):
     """Owner CRUD for multi-tier point rewards (e.g. 200 pts Café offert, 350 pts Dessert)."""
@@ -80,6 +86,23 @@ class LoyaltyRewardTierViewSet(TenantContextMixin, viewsets.ModelViewSet):
         if self.action in ("list", "retrieve"):
             return [IsVenueMember()]
         return [IsVenueOwner()]
+
+    def _clear_biolink_cache(self):
+        from apps.biolink.views import invalidate_public_profile_cache
+
+        invalidate_public_profile_cache(self.venue.slug)
+
+    def perform_create(self, serializer):
+        serializer.save(venue=self.venue)
+        self._clear_biolink_cache()
+
+    def perform_update(self, serializer):
+        serializer.save()
+        self._clear_biolink_cache()
+
+    def perform_destroy(self, instance):
+        super().perform_destroy(instance)
+        self._clear_biolink_cache()
 
 
 class PointsTransactionViewSet(
