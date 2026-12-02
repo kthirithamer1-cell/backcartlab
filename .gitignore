@@ -6,6 +6,7 @@ node_modules/
 .next/
 out/
 build/
+frontend/
 
 # Environment & Secrets (NEVER commit)
 .env
