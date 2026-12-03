@@ -22,6 +22,7 @@ from apps.biolink.views import (
     ProfileOfferViewSet,
     PublicProfileDetailView,
     PublicProfileTrackView,
+    PublicShowcaseView,
 )
 from apps.core.admin_views import (
     AdminPlanViewSet,
@@ -165,6 +166,11 @@ urlpatterns = [
     # --- Public endpoints ([slug].yourdomain.com & /t/[code]) ---
     path("api/public/plans/", PublicPlanListView.as_view(), name="public-plans"),
     path("api/public/themes/", PublicThemeListView.as_view(), name="public-themes"),
+    path(
+        "api/public/showcase/",
+        PublicShowcaseView.as_view(),
+        name="public-showcase",
+    ),
     path(
         "api/public/tags/<str:code>/scan/",
         PublicTagScanView.as_view(),

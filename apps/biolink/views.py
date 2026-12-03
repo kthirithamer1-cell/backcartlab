@@ -12,12 +12,16 @@ from django.db.models import Count, F
 from django.http import JsonResponse
 from django.utils import timezone
 from rest_framework import generics, serializers, status, viewsets
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.models import Venue
 from apps.core.permissions import IsVenueMember, IsVenueOwner
+from apps.core.tenancy import tenant_db_context
 from apps.core.views import PublicVenueMixin, TenantContextMixin
 from apps.loyalty.models import LoyaltyProgram, LoyaltyRewardTier
+from apps.menu.models import Item, Menu
 
 from .models import (
     BusinessProfile,
@@ -253,3 +257,176 @@ class PublicProfileTrackView(PublicVenueMixin, APIView):
             )
 
         return Response({"ok": True}, status=status.HTTP_201_CREATED)
+
+
+SHOWCASE_CACHE_KEY = "public:landing:showcase:v1"
+
+
+class PublicShowcaseView(APIView):
+    """
+    GET /api/public/showcase/
+    Returns up to 1 active business mini-site, 1 active restaurant menu, and 1 loyalty
+    showcase from existing active venues (strictly inside `tenant_db_context`).
+    """
+
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+
+    def get(self, request):
+        cached = cache.get(SHOWCASE_CACHE_KEY)
+        if cached is not None:
+            return Response(cached)
+
+        minisites = []
+        menus = []
+        loyalty_pick = None
+
+        business_venues = list(
+            Venue.objects.filter(
+                status=Venue.Status.ACTIVE,
+                business_type=Venue.BusinessType.BUSINESS,
+            ).order_by("-updated_at")[:6]
+        )
+
+        for venue in business_venues:
+            with tenant_db_context(venue.id):
+                profile = BusinessProfile.objects.filter(venue=venue).first()
+                if profile is None:
+                    continue
+                links = list(
+                    ProfileLink.objects.for_venue(venue.id).filter(is_active=True)[:4]
+                )
+                offers = list(
+                    ProfileOffer.objects.for_venue(venue.id).filter(is_available=True)[:3]
+                )
+                tiers = list(
+                    LoyaltyRewardTier.objects.for_venue(venue.id)
+                    .filter(is_active=True)
+                    .order_by("points_cost", "sort_order")[:3]
+                    .values("id", "title_fr", "points_cost")
+                )
+                for t in tiers:
+                    t["id"] = str(t["id"])
+                program = LoyaltyProgram.objects.filter(venue=venue).first()
+
+                prof_data = BusinessProfileSerializer(profile).data
+                # Scrub direct contact fields for public landing showcase
+                prof_data["email"] = ""
+                prof_data["phone"] = ""
+
+                score = len(links) + len(offers) + (1 if profile.logo_url else 0)
+                minisites.append(
+                    (
+                        score,
+                        {
+                            "slug": venue.slug,
+                            "name": venue.name,
+                            "profile": prof_data,
+                            "links": ProfileLinkSerializer(links, many=True).data,
+                            "offers": ProfileOfferSerializer(offers, many=True).data,
+                            "loyalty": {
+                                "is_active": program.is_active if program else True,
+                                "mode": program.mode if program else "points",
+                                "stamps_required": program.stamps_required if program else 8,
+                                "reward_text": program.reward_text if program else "Cadeau fidélité",
+                                "points_per_visit": program.points_per_visit if program else 10,
+                                "points_per_purchase": program.points_per_purchase if program else 25,
+                                "points_per_referral": program.points_per_referral if program else 40,
+                                "tiers": tiers,
+                            },
+                        },
+                    )
+                )
+                if loyalty_pick is None and (tiers or (program and program.is_active)):
+                    loyalty_pick = minisites[-1][1]
+
+        minisites.sort(key=lambda row: row[0], reverse=True)
+
+        restaurant_venues = list(
+            Venue.objects.filter(
+                status=Venue.Status.ACTIVE,
+                business_type=Venue.BusinessType.RESTAURANT,
+            ).order_by("-updated_at")[:6]
+        )
+
+        for venue in restaurant_venues:
+            with tenant_db_context(venue.id):
+                active_menu = (
+                    Menu.objects.for_venue(venue.id)
+                    .filter(is_active=True)
+                    .order_by("created_at")
+                    .first()
+                )
+                if active_menu is None:
+                    continue
+                items_qs = (
+                    Item.objects.for_venue(venue.id)
+                    .filter(category__menu=active_menu, is_available=True)
+                    .prefetch_related("translations", "item_media__media")
+                    .order_by("-is_featured", "created_at")[:4]
+                )
+                item_cards = []
+                for item in items_qs:
+                    trans_list = list(item.translations.all())
+                    by_lang = {t.lang: t for t in trans_list}
+                    picked = (
+                        by_lang.get("fr")
+                        or by_lang.get(venue.default_lang)
+                        or (trans_list[0] if trans_list else None)
+                    )
+                    if not picked:
+                        continue
+                    im = next(iter(item.item_media.all()), None)
+                    img_key = ""
+                    if im and im.media:
+                        img_key = im.media.thumb_key or im.media.storage_key or ""
+                    item_cards.append(
+                        {
+                            "id": str(item.id),
+                            "name": picked.name,
+                            "price": str(item.price),
+                            "image_url": img_key,
+                        }
+                    )
+                if not item_cards:
+                    continue
+                tiers = list(
+                    LoyaltyRewardTier.objects.for_venue(venue.id)
+                    .filter(is_active=True)
+                    .order_by("points_cost", "sort_order")[:3]
+                    .values("id", "title_fr", "points_cost")
+                )
+                for t in tiers:
+                    t["id"] = str(t["id"])
+                program = LoyaltyProgram.objects.filter(venue=venue).first()
+                menus.append(
+                    (
+                        len(item_cards),
+                        {
+                            "slug": venue.slug,
+                            "name": venue.name,
+                            "menu_name": active_menu.name,
+                            "items": item_cards,
+                            "loyalty": {
+                                "is_active": program.is_active if program else True,
+                                "mode": program.mode if program else "points",
+                                "stamps_required": program.stamps_required if program else 10,
+                                "reward_text": program.reward_text if program else "1 café offert",
+                                "points_per_visit": program.points_per_visit if program else 5,
+                                "points_per_purchase": program.points_per_purchase if program else 20,
+                                "points_per_referral": program.points_per_referral if program else 30,
+                                "tiers": tiers,
+                            },
+                        },
+                    )
+                )
+
+        menus.sort(key=lambda row: row[0], reverse=True)
+
+        payload = {
+            "minisite": minisites[0][1] if minisites else None,
+            "menu": menus[0][1] if menus else None,
+            "loyalty": loyalty_pick or (menus[0][1] if menus else None),
+        }
+        cache.set(SHOWCASE_CACHE_KEY, payload, timeout=PROFILE_CACHE_TTL)
+        return Response(payload)

@@ -76,3 +76,9 @@ def test_profile_link_gallery_and_offer_serializers_enforce_tenant_readonly():
     )
     assert offer_ser.is_valid(), offer_ser.errors
     assert offer_ser.fields["venue_id"].read_only is True
+
+
+def test_public_showcase_url_resolves():
+    from django.urls import reverse
+
+    assert reverse("public-showcase") == "/api/public/showcase/"
