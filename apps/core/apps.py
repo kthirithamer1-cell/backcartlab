@@ -12,55 +12,37 @@ class CoreConfig(AppConfig):
     verbose_name = "Core & Multi-Tenancy"
 
     def ready(self):
-        """
-        Ensure Supabase Storage bucket exists.
-        Runs when Django initializes.
-        """
-        # Avoid API calls during migrations and management commands
-        if os.environ.get("RUN_MAIN") == "true":
-            return
-
         try:
             from supabase import create_client
 
-            supabase_url = os.environ.get("SUPABASE_URL")
-            supabase_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+            url = os.environ.get("SUPABASE_URL")
+            key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
 
-            if not supabase_url or not supabase_key:
-                logger.warning(
-                    "Supabase storage initialization skipped: "
-                    "missing environment variables."
+            if not url or not key:
+                logger.error(
+                    "SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is missing"
                 )
                 return
 
-            supabase = create_client(supabase_url, supabase_key)
+            client = create_client(url, key)
 
             bucket_name = "menu-media"
 
-            buckets = supabase.storage.list_buckets()
+            buckets = client.storage.list_buckets()
 
-            bucket_exists = any(
+            exists = any(
                 bucket.name == bucket_name
                 for bucket in buckets
             )
 
-            if not bucket_exists:
-                supabase.storage.create_bucket(
+            if not exists:
+                client.storage.create_bucket(
                     bucket_name,
                     options={"public": True}
                 )
-
-                logger.info(
-                    "Supabase bucket '%s' created successfully.",
-                    bucket_name
-                )
+                logger.info("Bucket menu-media created successfully")
             else:
-                logger.info(
-                    "Supabase bucket '%s' already exists.",
-                    bucket_name
-                )
+                logger.info("Bucket menu-media already exists")
 
         except Exception:
-            logger.exception(
-                "Failed to initialize Supabase Storage bucket."
-            )
+            logger.exception("Supabase bucket initialization failed")
