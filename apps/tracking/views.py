@@ -521,22 +521,19 @@ class VenueStatsView(TenantContextMixin, APIView):
                 "insights": insights,
             }
         )
-from django.shortcuts import get_object_or_404, redirect
-from .models import Tag
-
+from django.shortcuts import redirect
+from django.http import Http404
 
 def resolve_tag(request, code):
-    tag = get_object_or_404(
-        Tag.objects.select_related("venue"),
-        code=code,
-    )
+    with platform_admin_db_context():
+        try:
+            tag = Tag.objects.select_related("venue").get(
+                code=code,
+                venue__status=Venue.Status.ACTIVE,
+            )
+        except Tag.DoesNotExist:
+            raise Http404("Tag not found")
 
-    venue = tag.venue
+        destination = f"https://{tag.venue.slug}.cartlab.site/"
 
-    if venue.status != venue.Status.ACTIVE:
-        return redirect("/")
-
-    return redirect(
-        f"https://{venue.slug}.cartlab.site/",
-        permanent=False,
-    )
+    return redirect(destination, permanent=False)
