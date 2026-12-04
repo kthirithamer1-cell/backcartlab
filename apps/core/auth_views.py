@@ -11,6 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
+from apps.tracking.models import Tag
 
 from .models import Plan, SiteTheme, User, Venue, VenueMember
 from .serializers import UserSerializer, VenueSerializer
@@ -120,6 +121,10 @@ class RegisterView(APIView):
                         venue=venue,
                         user=user,
                         role=VenueMember.Role.OWNER,
+                    )
+                    Tag.objects.create(
+                        venue=venue,
+                        kind=Tag.Kind.QR,
                     )
 
         login(request, user)

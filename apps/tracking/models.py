@@ -3,15 +3,42 @@ from django.db import models
 from apps.core.tenancy import TenantManager, TenantModel
 
 
+import secrets
+import string
+
+from django.db import models
+from apps.core.tenancy import TenantManager, TenantModel
+
+
+def generate_tag_code():
+    alphabet = string.ascii_uppercase + string.digits
+    return "".join(secrets.choice(alphabet) for _ in range(10))
+
+
 class Tag(TenantModel):
     class Kind(models.TextChoices):
         QR = "qr", "QR Code"
         NFC = "nfc", "NFC Tag"
 
-    code = models.CharField(max_length=64, unique=True)
-    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.QR)
+    code = models.CharField(
+        max_length=64,
+        unique=True,
+        default=generate_tag_code,
+        editable=False,
+    )
+
+    kind = models.CharField(
+        max_length=16,
+        choices=Kind.choices,
+        default=Kind.QR,
+    )
+
     table_label = models.CharField(max_length=64, blank=True, default="")
     open_section = models.CharField(max_length=64, blank=True, default="hub")
+
+    @property
+    def permanent_url(self):
+        return f"https://cartlab.site/go/{self.code}"
 
     class Meta:
         db_table = "tags"
@@ -19,7 +46,7 @@ class Tag(TenantModel):
             models.Index(fields=["venue", "kind"], name="idx_tags_venue_kind"),
         ]
 
-    def __str__(self) -> str:
+    def __str__(self):
         return f"{self.code} ({self.kind})"
 
 

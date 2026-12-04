@@ -521,3 +521,22 @@ class VenueStatsView(TenantContextMixin, APIView):
                 "insights": insights,
             }
         )
+from django.shortcuts import get_object_or_404, redirect
+from .models import Tag
+
+
+def resolve_tag(request, code):
+    tag = get_object_or_404(
+        Tag.objects.select_related("venue"),
+        code=code,
+    )
+
+    venue = tag.venue
+
+    if venue.status != venue.Status.ACTIVE:
+        return redirect("/")
+
+    return redirect(
+        f"https://{venue.slug}.cartlab.site/",
+        permanent=False,
+    )

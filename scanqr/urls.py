@@ -36,6 +36,7 @@ from apps.core.auth_views import (
     MeView,
     RegisterView,
 )
+
 from apps.core.bundle_views import PublicVenueBundleView
 from apps.core.design_views import VenueAiDesignGenerateView, VenueBrandDesignView
 from apps.core.team_views import (
@@ -94,6 +95,7 @@ from apps.tracking.views import (
     PublicTagScanView,
     TagViewSet,
     VenueStatsView,
+    resolve_tag
 )
 
 # Tenant-scoped owner/staff dashboard router
@@ -176,6 +178,7 @@ urlpatterns = [
         PublicTagScanView.as_view(),
         name="public-tag-scan",
     ),
+    path("go/<str:code>/", resolve_tag, name="resolve-tag"),
     path(
         "api/public/p/<slug:slug>/",
         PublicProfileDetailView.as_view(),
