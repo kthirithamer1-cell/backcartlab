@@ -25,3 +25,4 @@ django-stubs>=5.1
 djangorestframework-stubs>=3.15
 bandit>=1.8
 pip-audit>=2.7
+supabase>=2.56.0
