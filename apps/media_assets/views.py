@@ -1,6 +1,7 @@
 import base64
 import ipaddress
 import json
+import logging
 import os
 import socket
 import urllib.error
@@ -10,6 +11,8 @@ import uuid
 from pathlib import Path
 
 from django.conf import settings
+
+logger = logging.getLogger("scanqr.media")
 from django.db import transaction
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
@@ -313,8 +316,8 @@ def _upload_bytes_to_storage(
     rel_key: str, raw_bytes: bytes, mime_type: str, request
 ) -> str:
     """
-    Upload compressed dish photo to Supabase Storage if configured;
-    otherwise store locally under MEDIA_ROOT/venues/<venue_id>/... for zero-config dev.
+    Upload compressed photo to Supabase Storage if configured;
+    otherwise store locally under MEDIA_ROOT/venues/<venue_id>/... in local dev.
     """
     supabase_url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
     service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
@@ -336,17 +339,51 @@ def _upload_bytes_to_storage(
         try:
             with urllib.request.urlopen(req, timeout=15):
                 return f"{supabase_url}/storage/v1/object/public/{bucket}/{rel_key}"
-        except urllib.error.URLError:
-            if not settings.DEBUG:
+        except urllib.error.HTTPError as exc:
+            err_body = ""
+            try:
+                err_body = exc.read(300).decode("utf-8", errors="ignore")
+            except Exception:
+                pass
+            logger.warning(
+                "Supabase storage upload HTTP %s for %s: %s", exc.code, rel_key, err_body
+            )
+            raise serializers.ValidationError(
+                {
+                    "detail": (
+                        f"Erreur stockage Supabase ({exc.code}) sur le bucket « {bucket} ». "
+                        "Vérifiez que le bucket existe et est public."
+                    )
+                }
+            )
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            logger.warning("Supabase storage connection error for %s: %s", rel_key, exc)
+            if not settings.DEBUG or os.getenv("VERCEL"):
                 raise serializers.ValidationError(
-                    {"detail": "Impossible d'envoyer l'image vers le stockage."}
+                    {"detail": "Impossible de joindre le stockage Supabase. Réessayez."}
                 )
 
-    media_root = Path(getattr(settings, "MEDIA_ROOT", settings.BASE_DIR / "media"))
-    dest = media_root / rel_key
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(raw_bytes)
-    return f"{settings.MEDIA_URL}{rel_key}"
+    if os.getenv("VERCEL"):
+        raise serializers.ValidationError(
+            {
+                "detail": (
+                    "Stockage média non configuré : ajoutez SUPABASE_URL et "
+                    "SUPABASE_SERVICE_ROLE_KEY dans Vercel Environment Variables."
+                )
+            }
+        )
+
+    try:
+        media_root = Path(getattr(settings, "MEDIA_ROOT", settings.BASE_DIR / "media"))
+        dest = media_root / rel_key
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(raw_bytes)
+        return f"{settings.MEDIA_URL}{rel_key}"
+    except OSError as exc:
+        logger.exception("Local media write failed for %s: %s", rel_key, exc)
+        raise serializers.ValidationError(
+            {"detail": f"Impossible d'enregistrer le fichier média localement ({exc})."}
+        )
 
 
 class MediaViewSet(TenantContextMixin, viewsets.ModelViewSet):
@@ -445,31 +482,40 @@ class MediaViewSet(TenantContextMixin, viewsets.ModelViewSet):
 
         ext = ALLOWED_MIME_EXT[mime_type]
         rel_key = f"venues/{self.venue_id}/items/{uuid.uuid4()}.{ext}"
-        public_url = _upload_bytes_to_storage(rel_key, raw_bytes, mime_type, request)
+        try:
+            public_url = _upload_bytes_to_storage(rel_key, raw_bytes, mime_type, request)
 
-        with transaction.atomic():
-            media = Media.objects.create(
-                venue=self.venue,
-                kind=Media.Kind.IMAGE,
-                storage_key=public_url,
-                thumb_key=public_url,
-                alt_text=alt_text if isinstance(alt_text, dict) else {},
-            )
-            if item_id:
-                item = Item.objects.for_venue(self.venue_id).filter(id=item_id).first()
-                if item is None:
-                    raise serializers.ValidationError(
-                        {"item_id": "Item not found for this venue."}
-                    )
-                ItemMedia.objects.for_venue(self.venue_id).filter(item=item).update(
-                    is_primary=False
-                )
-                ItemMedia.objects.create(
+            with transaction.atomic():
+                media = Media.objects.create(
                     venue=self.venue,
-                    item=item,
-                    media=media,
-                    is_primary=True,
+                    kind=Media.Kind.IMAGE,
+                    storage_key=public_url,
+                    thumb_key=public_url,
+                    alt_text=alt_text if isinstance(alt_text, dict) else {},
                 )
+                if item_id:
+                    item = Item.objects.for_venue(self.venue_id).filter(id=item_id).first()
+                    if item is None:
+                        raise serializers.ValidationError(
+                            {"item_id": "Item not found for this venue."}
+                        )
+                    ItemMedia.objects.for_venue(self.venue_id).filter(item=item).update(
+                        is_primary=False
+                    )
+                    ItemMedia.objects.create(
+                        venue=self.venue,
+                        item=item,
+                        media=media,
+                        is_primary=True,
+                    )
+        except serializers.ValidationError:
+            raise
+        except Exception as exc:
+            logger.exception("save_from_url failed for venue %s: %s", self.venue_id, exc)
+            return Response(
+                {"detail": f"Erreur lors de l'enregistrement de l'image ({exc.__class__.__name__})."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
         return Response(
             {
@@ -509,6 +555,7 @@ class MediaViewSet(TenantContextMixin, viewsets.ModelViewSet):
 
         if "," in image_b64 and image_b64.startswith("data:"):
             image_b64 = image_b64.split(",", 1)[1]
+        image_b64 = "".join(image_b64.split())
 
         try:
             raw_bytes = base64.b64decode(image_b64, validate=True)
@@ -526,32 +573,41 @@ class MediaViewSet(TenantContextMixin, viewsets.ModelViewSet):
 
         ext = ALLOWED_MIME_EXT[mime_type]
         rel_key = f"venues/{self.venue_id}/items/{uuid.uuid4()}.{ext}"
-        public_url = _upload_bytes_to_storage(rel_key, raw_bytes, mime_type, request)
+        try:
+            public_url = _upload_bytes_to_storage(rel_key, raw_bytes, mime_type, request)
 
-        with transaction.atomic():
-            media = Media.objects.create(
-                venue=self.venue,
-                kind=Media.Kind.IMAGE,
-                storage_key=public_url,
-                thumb_key=public_url,
-                alt_text=alt_text if isinstance(alt_text, dict) else {},
-            )
-
-            if item_id:
-                item = Item.objects.for_venue(self.venue_id).filter(id=item_id).first()
-                if item is None:
-                    raise serializers.ValidationError(
-                        {"item_id": "Item not found for this venue."}
-                    )
-                ItemMedia.objects.for_venue(self.venue_id).filter(item=item).update(
-                    is_primary=False
-                )
-                ItemMedia.objects.create(
+            with transaction.atomic():
+                media = Media.objects.create(
                     venue=self.venue,
-                    item=item,
-                    media=media,
-                    is_primary=True,
+                    kind=Media.Kind.IMAGE,
+                    storage_key=public_url,
+                    thumb_key=public_url,
+                    alt_text=alt_text if isinstance(alt_text, dict) else {},
                 )
+
+                if item_id:
+                    item = Item.objects.for_venue(self.venue_id).filter(id=item_id).first()
+                    if item is None:
+                        raise serializers.ValidationError(
+                            {"item_id": "Item not found for this venue."}
+                        )
+                    ItemMedia.objects.for_venue(self.venue_id).filter(item=item).update(
+                        is_primary=False
+                    )
+                    ItemMedia.objects.create(
+                        venue=self.venue,
+                        item=item,
+                        media=media,
+                        is_primary=True,
+                    )
+        except serializers.ValidationError:
+            raise
+        except Exception as exc:
+            logger.exception("Media upload failed for venue %s: %s", self.venue_id, exc)
+            return Response(
+                {"detail": f"Erreur lors de l'envoi de l'image ({exc.__class__.__name__})."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
         return Response(
             {
