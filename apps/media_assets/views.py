@@ -348,11 +348,12 @@ def _upload_bytes_to_storage(
             logger.warning(
                 "Supabase storage upload HTTP %s for %s: %s", exc.code, rel_key, err_body
             )
+            detail_suffix = f" — {err_body[:160]}" if err_body else ""
             raise serializers.ValidationError(
                 {
                     "detail": (
-                        f"Erreur stockage Supabase ({exc.code}) sur le bucket « {bucket} ». "
-                        "Vérifiez que le bucket existe et est public."
+                        f"Erreur stockage Supabase ({exc.code}) sur « {bucket} »{detail_suffix}. "
+                        "Vérifiez que SUPABASE_SERVICE_ROLE_KEY est bien la clé service_role (secret) et que le bucket accepte les images."
                     )
                 }
             )

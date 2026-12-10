@@ -1,5 +1,6 @@
 """Customer-facing public loyalty wallet, points requests, private feedback & item rating views."""
 
+import secrets
 from datetime import timedelta
 
 from django.db.models import Avg, Count
@@ -138,9 +139,14 @@ class PublicPointsRequestView(PublicVenueMixin, APIView):
 
         if not phone:
             raise serializers.ValidationError({"phone_e164": "Numéro de téléphone requis."})
-        if kind not in {"visit", "purchase", "redeem"}:
+        if kind not in {"visit", "purchase", "follow", "google_review", "redeem"}:
             raise serializers.ValidationError(
-                {"kind": "Action non autorisée (visit, purchase ou redeem uniquement)."}
+                {
+                    "kind": (
+                        "Action non autorisée "
+                        "(visit, purchase, follow, google_review ou redeem uniquement)."
+                    )
+                }
             )
 
         program = LoyaltyProgram.objects.for_venue(venue.id).first()
@@ -153,9 +159,50 @@ class PublicPointsRequestView(PublicVenueMixin, APIView):
         customer, _ = Customer.objects.get_or_create(venue=venue, phone_e164=phone)
         customer.ensure_referral_code()
 
+        # Phase 2 Anti-fraud: max 1 visit scan per customer per day + daily points cap
+        today_start = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        if kind == "visit":
+            already_visited_today = (
+                PointsTransaction.objects.for_venue(venue.id)
+                .filter(
+                    customer=customer,
+                    kind=PointsTransaction.Kind.VISIT,
+                    status__in=[
+                        PointsTransaction.Status.PENDING,
+                        PointsTransaction.Status.CONFIRMED,
+                    ],
+                    created_at__gte=today_start,
+                )
+                .exists()
+            )
+            if already_visited_today:
+                return Response(
+                    {"detail": "1 seule visite par jour est autorisée pour votre carte."},
+                    status=status.HTTP_429_TOO_MANY_REQUESTS,
+                )
+
         # Anti-spam cooldown: max 1 pending visit/purchase request per 10 minutes
         cooldown_since = timezone.now() - timedelta(minutes=10)
         if kind in {"visit", "purchase"}:
+            daily_requests = (
+                PointsTransaction.objects.for_venue(venue.id)
+                .filter(
+                    customer=customer,
+                    kind__in=[PointsTransaction.Kind.VISIT, PointsTransaction.Kind.PURCHASE],
+                    status__in=[
+                        PointsTransaction.Status.PENDING,
+                        PointsTransaction.Status.CONFIRMED,
+                    ],
+                    created_at__gte=today_start,
+                )
+                .count()
+            )
+            if daily_requests >= 5:
+                return Response(
+                    {"detail": "Plafond quotidien atteint. Revenez demain !"},
+                    status=status.HTTP_429_TOO_MANY_REQUESTS,
+                )
+
             if (
                 PointsTransaction.objects.for_venue(venue.id)
                 .filter(
@@ -196,6 +243,58 @@ class PublicPointsRequestView(PublicVenueMixin, APIView):
                 status=status.HTTP_201_CREATED,
             )
 
+        if kind in {"follow", "google_review"}:
+            already_claimed = (
+                PointsTransaction.objects.for_venue(venue.id)
+                .filter(
+                    customer=customer,
+                    kind=kind,
+                    status__in=[
+                        PointsTransaction.Status.PENDING,
+                        PointsTransaction.Status.CONFIRMED,
+                    ],
+                )
+                .exists()
+            )
+            if already_claimed:
+                return Response(
+                    {
+                        "detail": (
+                            "Bonus déjà demandé ou validé pour votre compte."
+                        )
+                    },
+                    status=status.HTTP_200_OK,
+                )
+
+            delta = (
+                program.points_per_follow
+                if kind == "follow"
+                else program.points_per_google_review
+            )
+            note = (
+                "Follow réseau social (à vérifier)"
+                if kind == "follow"
+                else "Avis Google Maps (à vérifier)"
+            )
+            expires_at = (
+                timezone.now() + timedelta(days=program.points_expiry_days)
+                if program.points_expiry_days > 0
+                else None
+            )
+            tx = PointsTransaction.objects.create(
+                venue=venue,
+                customer=customer,
+                delta=delta,
+                kind=kind,
+                status=PointsTransaction.Status.PENDING,
+                note=note,
+                expires_at=expires_at,
+            )
+            return Response(
+                PointsTransactionSerializer(tx).data,
+                status=status.HTTP_201_CREATED,
+            )
+
         # Redeem reward tier request (verified balance check, still pending staff validation)
         tier = (
             LoyaltyRewardTier.objects.for_venue(venue.id)
@@ -214,6 +313,7 @@ class PublicPointsRequestView(PublicVenueMixin, APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        redeem_code = secrets.token_hex(2).upper()
         tx = PointsTransaction.objects.create(
             venue=venue,
             customer=customer,
@@ -221,12 +321,11 @@ class PublicPointsRequestView(PublicVenueMixin, APIView):
             delta=-int(tier.points_cost),
             kind=PointsTransaction.Kind.REDEEM,
             status=PointsTransaction.Status.PENDING,
-            note=tier.title_fr,
+            note=f"[{redeem_code}] {tier.title_fr}",
         )
-        return Response(
-            PointsTransactionSerializer(tx).data,
-            status=status.HTTP_201_CREATED,
-        )
+        payload = PointsTransactionSerializer(tx).data
+        payload["redeem_code"] = redeem_code
+        return Response(payload, status=status.HTTP_201_CREATED)
 
 
 class PublicPrivateFeedbackView(PublicVenueMixin, APIView):

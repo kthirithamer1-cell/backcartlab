@@ -66,6 +66,8 @@ class LoyaltyProgram(TimestampedModel):
     points_per_visit = models.PositiveSmallIntegerField(default=5)
     points_per_purchase = models.PositiveSmallIntegerField(default=20)
     points_per_referral = models.PositiveSmallIntegerField(default=30)
+    points_per_follow = models.PositiveSmallIntegerField(default=10)
+    points_per_google_review = models.PositiveSmallIntegerField(default=15)
     points_per_survey = models.PositiveSmallIntegerField(default=5)
     points_per_event = models.PositiveSmallIntegerField(default=10)
     points_expiry_days = models.PositiveSmallIntegerField(default=180)
@@ -102,6 +104,8 @@ class PointsTransaction(TenantModel):
         VISIT = "visit", "Visit"
         PURCHASE = "purchase", "Purchase"
         REFERRAL = "referral", "Referral"
+        FOLLOW = "follow", "Follow réseau"
+        GOOGLE_REVIEW = "google_review", "Avis Google Maps"
         SURVEY = "survey", "Survey"
         EVENT = "event", "Event"
         REDEEM = "redeem", "Redeem"

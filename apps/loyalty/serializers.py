@@ -95,6 +95,8 @@ class LoyaltyProgramSerializer(serializers.ModelSerializer):
             "points_per_visit",
             "points_per_purchase",
             "points_per_referral",
+            "points_per_follow",
+            "points_per_google_review",
             "points_per_survey",
             "points_per_event",
             "points_expiry_days",

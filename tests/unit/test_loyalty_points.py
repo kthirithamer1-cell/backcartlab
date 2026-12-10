@@ -33,12 +33,19 @@ def test_points_transaction_serializer_blocks_self_confirmation():
     assert ser.fields["venue_id"].read_only is True
 
 
-def test_points_transaction_kinds_exclude_google_reviews_and_social_follows():
-    """Google Maps UGC compliance: never reward reviews or social follows."""
+def test_points_transaction_kinds_include_follow_and_google_review():
+    """Follow and Google Maps review points exist and require owner counter validation."""
     kinds = set(PointsTransaction.Kind.values)
-    for forbidden in ("google_review", "review", "instagram", "facebook", "follow"):
-        assert forbidden not in kinds
-    assert {"visit", "purchase", "referral", "survey", "event", "redeem"}.issubset(kinds)
+    assert {
+        "visit",
+        "purchase",
+        "referral",
+        "follow",
+        "google_review",
+        "survey",
+        "event",
+        "redeem",
+    }.issubset(kinds)
 
 
 def test_loyalty_program_serializer_exposes_configurable_rules():

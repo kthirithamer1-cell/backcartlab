@@ -67,6 +67,7 @@ from apps.loyalty.views import (
     ItemRatingViewSet,
     LoyaltyProgramView,
     LoyaltyRewardTierViewSet,
+    LoyaltyWizardSuggestView,
     PointsTransactionViewSet,
     PrivateFeedbackViewSet,
     RewardViewSet,
@@ -94,8 +95,9 @@ from apps.tracking.views import (
     PublicEngagementEventView,
     PublicTagScanView,
     TagViewSet,
+    VenueResultsSummaryView,
     VenueStatsView,
-    resolve_tag
+    resolve_tag,
 )
 
 # Tenant-scoped owner/staff dashboard router
@@ -297,9 +299,19 @@ urlpatterns = [
         name="venue-loyalty-program",
     ),
     path(
+        "api/venues/<uuid:venue_id>/loyalty/wizard-suggest/",
+        LoyaltyWizardSuggestView.as_view(),
+        name="venue-loyalty-wizard-suggest",
+    ),
+    path(
         "api/venues/<uuid:venue_id>/stats/",
         VenueStatsView.as_view(),
         name="venue-stats",
+    ),
+    path(
+        "api/venues/<uuid:venue_id>/results-summary/",
+        VenueResultsSummaryView.as_view(),
+        name="venue-results-summary",
     ),
     path(
         "api/venues/<uuid:venue_id>/team-audit/",

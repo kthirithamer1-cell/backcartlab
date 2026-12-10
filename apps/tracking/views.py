@@ -1,6 +1,7 @@
 from datetime import timedelta
 
-from django.db.models import Count, Sum
+from django.core.cache import cache
+from django.db.models import Avg, Count, Sum
 from django.db.models.functions import TruncDate, TruncHour, TruncWeek
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -537,3 +538,347 @@ def resolve_tag(request, code):
         destination = f"https://{tag.venue.slug}.cartlab.site/"
 
     return redirect(destination, permanent=False)
+
+
+class VenueResultsSummaryView(TenantContextMixin, APIView):
+    """
+    GET /api/venues/<venue_id>/results-summary/?days=30
+
+    Unified ROI & Results endpoint showing how much value CartLab.site brings:
+    - Scans & Visits (QR, NFC, Mini-site page views)
+    - New Followers (confirmed follow points + social link clicks)
+    - Reviews Added (confirmed Google Maps reviews + Maps clicks + private feedback)
+    - Customer Actions (WhatsApp/CTA contacts, menu/offer views, loyalty check-ins, orders, redemptions)
+    """
+
+    permission_classes = [IsVenueMember]
+
+    def get(self, request, venue_id=None):
+        try:
+            days = max(1, min(int(request.query_params.get("days", 30)), 365))
+        except (TypeError, ValueError):
+            days = 30
+
+        cache_key = f"results:summary:v1:{self.venue_id}:{days}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached)
+
+        from apps.biolink.models import ProfileEvent
+        from apps.loyalty.models import Customer, PointsTransaction, PrivateFeedback
+
+        now = timezone.now()
+        since = now - timedelta(days=days)
+        prev_since = since - timedelta(days=days)
+
+        # 1. Scans & Visits
+        qr_tag_scans = Scan.objects.for_venue(self.venue_id).filter(scanned_at__gte=since)
+        scans_total_tags = qr_tag_scans.count()
+        nfc_scans = qr_tag_scans.filter(tag__kind=Tag.Kind.NFC).count()
+        qr_scans_tags = scans_total_tags - nfc_scans
+
+        bio_views_qs = ProfileEvent.objects.for_venue(self.venue_id).filter(
+            kind=ProfileEvent.Kind.PAGE_VIEW, created_at__gte=since
+        )
+        bio_views = bio_views_qs.count()
+        bio_qr_views = bio_views_qs.filter(source="qr").count()
+
+        scans_total = scans_total_tags + bio_views
+        prev_scans_total = (
+            Scan.objects.for_venue(self.venue_id)
+            .filter(scanned_at__gte=prev_since, scanned_at__lt=since)
+            .count()
+            + ProfileEvent.objects.for_venue(self.venue_id)
+            .filter(
+                kind=ProfileEvent.Kind.PAGE_VIEW,
+                created_at__gte=prev_since,
+                created_at__lt=since,
+            )
+            .count()
+        )
+
+        # 2. Followers (validated follow loyalty + social link clicks)
+        social_platforms = ["instagram", "facebook", "tiktok", "youtube"]
+        pt_qs = PointsTransaction.objects.for_venue(self.venue_id).filter(
+            created_at__gte=since
+        )
+        prev_pt_qs = PointsTransaction.objects.for_venue(self.venue_id).filter(
+            created_at__gte=prev_since, created_at__lt=since
+        )
+
+        followers_validated = pt_qs.filter(
+            kind=PointsTransaction.Kind.FOLLOW,
+            status=PointsTransaction.Status.CONFIRMED,
+        ).count()
+        followers_pending = pt_qs.filter(
+            kind=PointsTransaction.Kind.FOLLOW,
+            status=PointsTransaction.Status.PENDING,
+        ).count()
+        social_clicks = (
+            ProfileEvent.objects.for_venue(self.venue_id)
+            .filter(
+                kind=ProfileEvent.Kind.LINK_CLICK,
+                link__platform__in=social_platforms,
+                created_at__gte=since,
+            )
+            .count()
+            + EngagementEvent.objects.for_venue(self.venue_id)
+            .filter(
+                kind=EngagementEvent.Kind.LINK_CLICK,
+                link__kind__in=social_platforms,
+                created_at__gte=since,
+            )
+            .count()
+        )
+        followers_total = followers_validated + social_clicks
+        prev_followers_total = (
+            prev_pt_qs.filter(
+                kind=PointsTransaction.Kind.FOLLOW,
+                status=PointsTransaction.Status.CONFIRMED,
+            ).count()
+            + ProfileEvent.objects.for_venue(self.venue_id)
+            .filter(
+                kind=ProfileEvent.Kind.LINK_CLICK,
+                link__platform__in=social_platforms,
+                created_at__gte=prev_since,
+                created_at__lt=since,
+            )
+            .count()
+            + EngagementEvent.objects.for_venue(self.venue_id)
+            .filter(
+                kind=EngagementEvent.Kind.LINK_CLICK,
+                link__kind__in=social_platforms,
+                created_at__gte=prev_since,
+                created_at__lt=since,
+            )
+            .count()
+        )
+
+        # 3. Reviews (Google Maps validated + Google clicks + PrivateFeedback)
+        google_reviews_validated = pt_qs.filter(
+            kind=PointsTransaction.Kind.GOOGLE_REVIEW,
+            status=PointsTransaction.Status.CONFIRMED,
+        ).count()
+        google_clicks = (
+            ProfileEvent.objects.for_venue(self.venue_id)
+            .filter(
+                kind=ProfileEvent.Kind.LINK_CLICK,
+                link__platform="maps",
+                created_at__gte=since,
+            )
+            .count()
+            + EngagementEvent.objects.for_venue(self.venue_id)
+            .filter(
+                kind=EngagementEvent.Kind.LINK_CLICK,
+                link__kind__in=["google_review", "google_maps", "maps"],
+                created_at__gte=since,
+            )
+            .count()
+        )
+        fb_agg = (
+            PrivateFeedback.objects.for_venue(self.venue_id)
+            .filter(created_at__gte=since)
+            .aggregate(count=Count("id"), avg=Avg("overall_rating"))
+        )
+        private_reviews_count = fb_agg["count"] or 0
+        average_rating = (
+            round(float(fb_agg["avg"]), 1) if fb_agg["avg"] is not None else None
+        )
+        reviews_total = google_reviews_validated + private_reviews_count + google_clicks
+        prev_reviews_total = (
+            prev_pt_qs.filter(
+                kind=PointsTransaction.Kind.GOOGLE_REVIEW,
+                status=PointsTransaction.Status.CONFIRMED,
+            ).count()
+            + PrivateFeedback.objects.for_venue(self.venue_id)
+            .filter(created_at__gte=prev_since, created_at__lt=since)
+            .count()
+        )
+
+        # 4. Actions & Conversions
+        cta_contacts = (
+            ProfileEvent.objects.for_venue(self.venue_id)
+            .filter(kind=ProfileEvent.Kind.CTA_CLICK, created_at__gte=since)
+            .count()
+            + EngagementEvent.objects.for_venue(self.venue_id)
+            .filter(kind=EngagementEvent.Kind.WIFI_VIEW, created_at__gte=since)
+            .count()
+        )
+        offer_item_views = (
+            ProfileEvent.objects.for_venue(self.venue_id)
+            .filter(kind=ProfileEvent.Kind.OFFER_CLICK, created_at__gte=since)
+            .count()
+            + EngagementEvent.objects.for_venue(self.venue_id)
+            .filter(kind=EngagementEvent.Kind.ITEM_VIEW, created_at__gte=since)
+            .count()
+        )
+        loyalty_checkins = pt_qs.filter(
+            kind__in=[PointsTransaction.Kind.VISIT, PointsTransaction.Kind.PURCHASE],
+            status=PointsTransaction.Status.CONFIRMED,
+        ).count()
+        confirmed_purchases = pt_qs.filter(
+            kind=PointsTransaction.Kind.PURCHASE,
+            status=PointsTransaction.Status.CONFIRMED,
+        ).count()
+        rewards_redeemed = pt_qs.filter(
+            kind=PointsTransaction.Kind.REDEEM,
+            status=PointsTransaction.Status.CONFIRMED,
+        ).count()
+        orders_agg = (
+            Order.objects.for_venue(self.venue_id)
+            .filter(created_at__gte=since)
+            .aggregate(count=Count("id"), revenue=Sum("total"))
+        )
+        orders_count = orders_agg["count"] or 0
+        orders_revenue = float(orders_agg["revenue"] or 0)
+
+        actions_total = (
+            cta_contacts
+            + offer_item_views
+            + loyalty_checkins
+            + rewards_redeemed
+            + orders_count
+        )
+        prev_actions_total = (
+            ProfileEvent.objects.for_venue(self.venue_id)
+            .filter(
+                kind__in=[ProfileEvent.Kind.CTA_CLICK, ProfileEvent.Kind.OFFER_CLICK],
+                created_at__gte=prev_since,
+                created_at__lt=since,
+            )
+            .count()
+            + prev_pt_qs.filter(
+                kind__in=[
+                    PointsTransaction.Kind.VISIT,
+                    PointsTransaction.Kind.PURCHASE,
+                    PointsTransaction.Kind.REDEEM,
+                ],
+                status=PointsTransaction.Status.CONFIRMED,
+            ).count()
+        )
+
+        # Loyalty ROI summary
+        new_customers = (
+            Customer.objects.for_venue(self.venue_id)
+            .filter(created_at__gte=since)
+            .count()
+        )
+        total_customers = Customer.objects.for_venue(self.venue_id).count()
+        returning_customers = (
+            PointsTransaction.objects.for_venue(self.venue_id)
+            .filter(
+                status=PointsTransaction.Status.CONFIRMED,
+                kind__in=[PointsTransaction.Kind.VISIT, PointsTransaction.Kind.PURCHASE],
+            )
+            .values("customer_id")
+            .annotate(c=Count("id"))
+            .filter(c__gte=2)
+            .count()
+        )
+        estimated_revenue_dt = round(max(orders_revenue, confirmed_purchases * 25.0), 2)
+
+        # 14-day daily chart series
+        chart_days = min(days, 14)
+        chart_start = (now - timedelta(days=chart_days - 1)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        scans_by_day = {
+            row["d"].strftime("%Y-%m-%d"): row["c"]
+            for row in Scan.objects.for_venue(self.venue_id)
+            .filter(scanned_at__gte=chart_start)
+            .annotate(d=TruncDate("scanned_at"))
+            .values("d")
+            .annotate(c=Count("id"))
+        }
+        bio_views_by_day = {
+            row["d"].strftime("%Y-%m-%d"): row["c"]
+            for row in ProfileEvent.objects.for_venue(self.venue_id)
+            .filter(kind=ProfileEvent.Kind.PAGE_VIEW, created_at__gte=chart_start)
+            .annotate(d=TruncDate("created_at"))
+            .values("d")
+            .annotate(c=Count("id"))
+        }
+        actions_by_day = {
+            row["d"].strftime("%Y-%m-%d"): row["c"]
+            for row in ProfileEvent.objects.for_venue(self.venue_id)
+            .filter(
+                kind__in=[
+                    ProfileEvent.Kind.CTA_CLICK,
+                    ProfileEvent.Kind.OFFER_CLICK,
+                    ProfileEvent.Kind.LINK_CLICK,
+                ],
+                created_at__gte=chart_start,
+            )
+            .annotate(d=TruncDate("created_at"))
+            .values("d")
+            .annotate(c=Count("id"))
+        }
+        pts_by_day = {
+            row["d"].strftime("%Y-%m-%d"): row["c"]
+            for row in PointsTransaction.objects.for_venue(self.venue_id)
+            .filter(
+                status=PointsTransaction.Status.CONFIRMED,
+                created_at__gte=chart_start,
+            )
+            .annotate(d=TruncDate("created_at"))
+            .values("d")
+            .annotate(c=Count("id"))
+        }
+
+        daily_series = []
+        for offset in range(chart_days):
+            day_dt = chart_start + timedelta(days=offset)
+            key = day_dt.strftime("%Y-%m-%d")
+            daily_series.append(
+                {
+                    "date": key,
+                    "label": day_dt.strftime("%d/%m"),
+                    "scans": scans_by_day.get(key, 0) + bio_views_by_day.get(key, 0),
+                    "actions": actions_by_day.get(key, 0) + pts_by_day.get(key, 0),
+                }
+            )
+
+        payload = {
+            "venue_id": str(self.venue_id),
+            "venue_name": self.venue.name,
+            "days": days,
+            "scans": {
+                "total": scans_total,
+                "qr": qr_scans_tags + bio_qr_views,
+                "nfc": nfc_scans,
+                "growth": _calc_growth(scans_total, prev_scans_total),
+            },
+            "followers": {
+                "total": followers_total,
+                "validated": followers_validated,
+                "pending": followers_pending,
+                "social_clicks": social_clicks,
+                "growth": _calc_growth(followers_total, prev_followers_total),
+            },
+            "reviews": {
+                "total": reviews_total,
+                "google_validated": google_reviews_validated,
+                "google_clicks": google_clicks,
+                "private_count": private_reviews_count,
+                "average_rating": average_rating,
+                "growth": _calc_growth(reviews_total, prev_reviews_total),
+            },
+            "actions": {
+                "total": actions_total,
+                "cta_contacts": cta_contacts,
+                "offer_item_views": offer_item_views,
+                "loyalty_checkins": loyalty_checkins,
+                "rewards_redeemed": rewards_redeemed,
+                "orders_count": orders_count,
+                "growth": _calc_growth(actions_total, prev_actions_total),
+            },
+            "loyalty_roi": {
+                "new_customers": new_customers,
+                "total_customers": total_customers,
+                "returning_customers": returning_customers,
+                "estimated_revenue_dt": estimated_revenue_dt,
+            },
+            "daily_series": daily_series,
+        }
+        cache.set(cache_key, payload, timeout=60)
+        return Response(payload)

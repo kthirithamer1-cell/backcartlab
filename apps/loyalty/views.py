@@ -1,13 +1,17 @@
 from datetime import timedelta
 
+from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
-from rest_framework import generics, mixins, status, viewsets
+from rest_framework import generics, mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.core.permissions import IsVenueMember, IsVenueOwner
 from apps.core.views import TenantContextMixin
+
+from .wizard import compute_loyalty_wizard_plan
 
 from .models import (
     Customer,
@@ -74,6 +78,38 @@ class LoyaltyProgramView(TenantContextMixin, generics.RetrieveUpdateAPIView):
         from apps.biolink.views import invalidate_public_profile_cache
 
         invalidate_public_profile_cache(self.venue.slug)
+
+
+class LoyaltyWizardSuggestSerializer(serializers.Serializer):
+    niche = serializers.CharField(max_length=32, default="general")
+    average_ticket_dt = serializers.FloatField(min_value=2.0, max_value=5000.0, default=25.0)
+    budget_pct = serializers.IntegerField(min_value=3, max_value=15, default=7)
+    mode = serializers.ChoiceField(choices=["points", "stamps"], default="points")
+
+
+class LoyaltyWizardSuggestView(TenantContextMixin, APIView):
+    """
+    POST /api/venues/<venue_id>/loyalty/wizard-suggest/
+    Server-side AI + deterministic budget calculator for the Loyalty Wizard.
+    Rate-limited per venue to avoid AI abuse.
+    """
+
+    permission_classes = [IsVenueOwner]
+
+    def post(self, request, venue_id=None):
+        rate_key = f"loyalty:wizard:rl:{self.venue_id}"
+        hits = cache.get(rate_key, 0)
+        if hits >= 15:
+            return Response(
+                {"detail": "Trop de générations récentes. Patientez quelques minutes."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+        cache.set(rate_key, hits + 1, timeout=3600)
+
+        ser = LoyaltyWizardSuggestSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        plan = compute_loyalty_wizard_plan(**ser.validated_data)
+        return Response(plan, status=status.HTTP_200_OK)
 
 
 class LoyaltyRewardTierViewSet(TenantContextMixin, viewsets.ModelViewSet):

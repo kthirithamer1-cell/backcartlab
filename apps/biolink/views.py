@@ -199,6 +199,8 @@ class PublicProfileDetailView(PublicVenueMixin, APIView):
                 "points_per_visit": program.points_per_visit,
                 "points_per_purchase": program.points_per_purchase,
                 "points_per_referral": program.points_per_referral,
+                "points_per_follow": program.points_per_follow,
+                "points_per_google_review": program.points_per_google_review,
                 "tiers": tiers,
             }
             if program
@@ -210,6 +212,8 @@ class PublicProfileDetailView(PublicVenueMixin, APIView):
                 "points_per_visit": 10,
                 "points_per_purchase": 25,
                 "points_per_referral": 30,
+                "points_per_follow": 10,
+                "points_per_google_review": 15,
                 "tiers": tiers,
             }
         )
