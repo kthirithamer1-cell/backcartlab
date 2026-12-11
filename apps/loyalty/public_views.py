@@ -37,7 +37,8 @@ from .serializers import (
 
 
 class CustomerIdentifySerializer(serializers.Serializer):
-    phone_e164 = serializers.CharField(max_length=20)
+    phone_e164 = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    card_code = serializers.CharField(max_length=16, required=False, allow_blank=True)
     marketing_opt_in = serializers.BooleanField(required=False, default=False)
     referral_code = serializers.CharField(max_length=16, required=False, allow_blank=True)
 
@@ -56,14 +57,36 @@ class PublicCustomerIdentifyView(PublicVenueMixin, APIView):
         ser = CustomerIdentifySerializer(data=request.data)
         ser.is_valid(raise_exception=True)
 
-        phone = ser.validated_data["phone_e164"].strip()
+        phone = (ser.validated_data.get("phone_e164") or "").strip()
+        card_code = (ser.validated_data.get("card_code") or "").strip().upper()
         ref_code = (ser.validated_data.get("referral_code") or "").strip().upper()
 
-        customer, created = Customer.objects.get_or_create(
-            venue=venue,
-            phone_e164=phone,
-            defaults={"marketing_opt_in": ser.validated_data["marketing_opt_in"]},
-        )
+        if card_code:
+            customer = (
+                Customer.objects.for_venue(venue.id)
+                .filter(referral_code=card_code)
+                .first()
+            )
+            if customer is None and not phone:
+                return Response(
+                    {"detail": "Carte fidélité introuvable."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            created = False
+        else:
+            customer = None
+            created = False
+
+        if customer is None:
+            if not phone:
+                raise serializers.ValidationError(
+                    {"phone_e164": "Numéro de téléphone requis."}
+                )
+            customer, created = Customer.objects.get_or_create(
+                venue=venue,
+                phone_e164=phone,
+                defaults={"marketing_opt_in": ser.validated_data["marketing_opt_in"]},
+            )
         customer.ensure_referral_code()
 
         if not created and "marketing_opt_in" in request.data:
@@ -150,6 +173,13 @@ class PublicPointsRequestView(PublicVenueMixin, APIView):
             )
 
         program = LoyaltyProgram.objects.for_venue(venue.id).first()
+        if program is None and venue.business_type == Venue.BusinessType.BUSINESS:
+            from apps.biolink.models import BusinessProfile
+
+            bp = BusinessProfile.objects.for_venue(venue.id).first()
+            if bp and bp.show_loyalty:
+                program = LoyaltyProgram.objects.create(venue=venue, is_active=True)
+
         if not program or not program.is_active:
             return Response(
                 {"detail": "Le programme de fidélité n'est pas actif pour cet établissement."},
@@ -244,24 +274,40 @@ class PublicPointsRequestView(PublicVenueMixin, APIView):
             )
 
         if kind in {"follow", "google_review"}:
+            raw_platform = str(request.data.get("platform") or "").strip().lower()
+            safe_platform = "".join(ch for ch in raw_platform if ch.isalnum() or ch in {"_", "-"})[:32]
+            if kind == "follow":
+                note = (
+                    f"Follow {safe_platform.capitalize()} (à vérifier)"
+                    if safe_platform
+                    else "Follow réseau social (à vérifier)"
+                )
+            else:
+                note = "Avis Google Maps (à vérifier)"
+
+            dup_filters = {
+                "customer": customer,
+                "kind": kind,
+                "status__in": [
+                    PointsTransaction.Status.PENDING,
+                    PointsTransaction.Status.CONFIRMED,
+                ],
+            }
+            if kind == "follow" and safe_platform:
+                dup_filters["note"] = note
+
             already_claimed = (
                 PointsTransaction.objects.for_venue(venue.id)
-                .filter(
-                    customer=customer,
-                    kind=kind,
-                    status__in=[
-                        PointsTransaction.Status.PENDING,
-                        PointsTransaction.Status.CONFIRMED,
-                    ],
-                )
+                .filter(**dup_filters)
                 .exists()
             )
             if already_claimed:
                 return Response(
                     {
+                        "already_claimed": True,
                         "detail": (
-                            "Bonus déjà demandé ou validé pour votre compte."
-                        )
+                            "Bonus déjà demandé ou validé pour cette action."
+                        ),
                     },
                     status=status.HTTP_200_OK,
                 )
@@ -270,11 +316,6 @@ class PublicPointsRequestView(PublicVenueMixin, APIView):
                 program.points_per_follow
                 if kind == "follow"
                 else program.points_per_google_review
-            )
-            note = (
-                "Follow réseau social (à vérifier)"
-                if kind == "follow"
-                else "Avis Google Maps (à vérifier)"
             )
             expires_at = (
                 timezone.now() + timedelta(days=program.points_expiry_days)

@@ -339,7 +339,7 @@ def _call_text_ai_chain(user_prompt: str) -> dict[str, Any] | None:
                 headers={
                     "Authorization": f"Bearer {groq_key}",
                     "Content-Type": "application/json",
-                    "User-Agent": "TablewiseMenuApp/1.0",
+                    "User-Agent": "Cartlab.siteMenuApp/1.0",
                 },
                 method="POST",
             )
@@ -369,7 +369,7 @@ def _call_text_ai_chain(user_prompt: str) -> dict[str, Any] | None:
                 headers={
                     "Authorization": f"Bearer {openrouter_key}",
                     "Content-Type": "application/json",
-                    "User-Agent": "TablewiseMenuApp/1.0",
+                    "User-Agent": "Cartlab.siteMenuApp/1.0",
                 },
                 method="POST",
             )
@@ -480,7 +480,7 @@ def _build_hero_image_candidates(
                 headers={
                     "X-API-KEY": serper_key,
                     "Content-Type": "application/json",
-                    "User-Agent": "Mozilla/5.0 (compatible; TablewiseMenuApp/1.0)",
+                    "User-Agent": "Mozilla/5.0 (compatible; Cartlab.siteMenuApp/1.0)",
                 },
                 method="POST",
             )
@@ -520,7 +520,7 @@ def _build_hero_image_candidates(
             req = urllib.request.Request(
                 f"https://commons.wikimedia.org/w/api.php?{params}",
                 headers={
-                    "User-Agent": "TablewiseMenuApp/1.0 (https://tablewise.tn; contact@tablewise.tn)"
+                    "User-Agent": "Cartlab.siteMenuApp/1.0 (https://Cartlab.site.tn; contact@Cartlab.site.tn)"
                 },
             )
             with urllib.request.urlopen(req, timeout=6) as resp:

@@ -251,14 +251,19 @@ class PointsTransactionViewSet(
 
     @action(detail=False, methods=["post"], url_path="quick-award")
     def quick_award(self, request, venue_id=None):
-        """Staff/Owner 1-click counter award by customer phone (+216)."""
-        phone = str(request.data.get("phone_e164") or "").strip()
+        """Staff/Owner 1-click counter award by customer phone (+216) or card code (TW-XXXXXX)."""
+        raw_phone = str(request.data.get("phone_e164") or "").strip()
+        raw_card = str(request.data.get("card_code") or "").strip().upper()
+        if not raw_card and raw_phone.upper().startswith("TW-"):
+            raw_card = raw_phone.upper()
+            raw_phone = ""
+
         kind = str(request.data.get("kind") or "purchase").strip().lower()
         note = str(request.data.get("note") or "").strip()[:200]
 
-        if not phone:
+        if not raw_phone and not raw_card:
             return Response(
-                {"detail": "Numéro de téléphone client requis."},
+                {"detail": "Numéro de téléphone ou code carte (TW-...) requis."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         if kind not in {"visit", "purchase", "event"}:
@@ -281,9 +286,21 @@ class PointsTransactionViewSet(
         )
 
         with transaction.atomic():
-            customer, _ = Customer.objects.get_or_create(
-                venue=self.venue, phone_e164=phone
-            )
+            if raw_card:
+                customer = (
+                    Customer.objects.for_venue(self.venue_id)
+                    .filter(referral_code=raw_card)
+                    .first()
+                )
+                if customer is None:
+                    return Response(
+                        {"detail": f"Carte {raw_card} introuvable."},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
+            else:
+                customer, _ = Customer.objects.get_or_create(
+                    venue=self.venue, phone_e164=raw_phone
+                )
             customer.ensure_referral_code()
             customer.last_visit_at = timezone.now()
             customer.save(update_fields=["last_visit_at", "updated_at"])

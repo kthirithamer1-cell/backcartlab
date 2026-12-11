@@ -66,8 +66,14 @@ class RegisterSerializer(serializers.Serializer):
 
 
 class LoginSerializer(serializers.Serializer):
-    phone_e164 = serializers.CharField(max_length=20)
+    email = serializers.EmailField(required=False, allow_blank=False)
+    phone_e164 = serializers.CharField(max_length=20, required=False, allow_blank=False)
     password = serializers.CharField(write_only=True)
+
+    def validate(self, attrs):
+        if not attrs.get("email") and not attrs.get("phone_e164"):
+            raise serializers.ValidationError("Veuillez renseigner votre adresse email.")
+        return attrs
 
 
 class ChangePasswordSerializer(serializers.Serializer):
@@ -147,11 +153,25 @@ class LoginView(APIView):
         ser = LoginSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
 
-        user = authenticate(
-            request,
-            username=ser.validated_data["phone_e164"],
-            password=ser.validated_data["password"],
-        )
+        email = ser.validated_data.get("email")
+        phone_e164 = ser.validated_data.get("phone_e164")
+        password = ser.validated_data["password"]
+
+        user = None
+        if email:
+            candidate = User.objects.filter(email__iexact=email.strip()).first()
+            if candidate is not None:
+                user = authenticate(
+                    request,
+                    username=candidate.phone_e164,
+                    password=password,
+                )
+        elif phone_e164:
+            user = authenticate(
+                request,
+                username=phone_e164.strip(),
+                password=password,
+            )
         if user is None or not user.is_active:
             return Response(
                 {"detail": "Invalid credentials."},

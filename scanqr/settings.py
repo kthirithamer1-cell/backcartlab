@@ -231,11 +231,23 @@ MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
 
-# Email
-# https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
+# Email (SMTP in production via env vars, console backend in local dev)
+EMAIL_HOST = os.getenv("EMAIL_HOST", "").strip()
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
+EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "True").lower() in {"1", "true", "yes"}
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "").strip()
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "").strip()
+_raw_from_email = os.getenv(
+    "DEFAULT_FROM_EMAIL",
+    f"CartLab <{EMAIL_HOST_USER}>" if EMAIL_HOST_USER else "CartLab <noreply@cartlab.site>",
+).strip()
+if "<" in _raw_from_email and not _raw_from_email.startswith('"'):
+    _display, _addr = _raw_from_email.split("<", 1)
+    if "." in _display:
+        _raw_from_email = f'"{_display.strip()}" <{_addr.strip()}'
+DEFAULT_FROM_EMAIL = _raw_from_email
 
-MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
-}
+if EMAIL_HOST:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+else:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"

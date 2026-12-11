@@ -136,7 +136,7 @@ class VenueStatsView(TenantContextMixin, APIView):
     - Full-period chart buckets (4h for 1d, daily for 7d/30d, weekly for 90d)
     - Top QR/NFC tags with share %
     - Grouped, location-specific recent activity feed
-    - Real data-driven Tablewise Insights
+    - Real data-driven Cartlab.site Insights
     """
 
     permission_classes = [IsVenueMember]
@@ -426,7 +426,7 @@ class VenueStatsView(TenantContextMixin, APIView):
         for row in recent_activity:
             row.pop("group_key", None)
 
-        # Real data-driven Tablewise Insights with direct suggested actions
+        # Real data-driven Cartlab.site Insights with direct suggested actions
         insights: list[dict] = []
         if daily_series:
             busiest = max(daily_series, key=lambda d: d["scans"])
@@ -882,3 +882,131 @@ class VenueResultsSummaryView(TenantContextMixin, APIView):
         }
         cache.set(cache_key, payload, timeout=60)
         return Response(payload)
+
+
+class VenueNotificationsView(TenantContextMixin, APIView):
+    """
+    GET /api/venues/<uuid:venue_id>/notifications/
+
+    Unified header notification feed for owners/staff:
+    - Account & venue active status
+    - Pending client loyalty/social/review actions needing confirmation
+    - Recent collected info (today's scans, new customers, private feedback)
+    """
+
+    permission_classes = [IsVenueMember]
+
+    def get(self, request, venue_id=None):
+        from apps.billing.models import Subscription
+        from apps.biolink.models import ProfileEvent
+        from apps.loyalty.models import (
+            Customer,
+            PointsTransaction,
+            PrivateFeedback,
+            Visit,
+        )
+
+        now = timezone.now()
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        feedback_since = now - timedelta(days=14)
+
+        latest_sub = (
+            Subscription.objects.for_venue(self.venue_id)
+            .order_by("-created_at")
+            .values("status")
+            .first()
+        )
+        account_status = {
+            "venue_status": self.venue.status,
+            "is_active": self.venue.status == Venue.Status.ACTIVE,
+            "plan_name": self.venue.plan.name if self.venue.plan_id else "Gratuit",
+            "business_type": self.venue.business_type,
+            "subscription_status": latest_sub["status"] if latest_sub else None,
+        }
+
+        pending_txs_qs = PointsTransaction.objects.for_venue(self.venue_id).filter(
+            status=PointsTransaction.Status.PENDING
+        )
+        pending_visits_qs = Visit.objects.for_venue(self.venue_id).filter(
+            status=Visit.Status.PENDING
+        )
+        pending_count = pending_txs_qs.count() + pending_visits_qs.count()
+
+        pending_actions: list[dict] = []
+        for tx in pending_txs_qs.select_related("customer", "reward_tier").order_by(
+            "-created_at"
+        )[:15]:
+            pending_actions.append(
+                {
+                    "id": str(tx.id),
+                    "source": "points_tx",
+                    "kind": tx.kind,
+                    "customer_name": "",
+                    "customer_phone": tx.customer.phone_e164,
+                    "delta": tx.delta,
+                    "note": tx.note or "",
+                    "reward_title": tx.reward_tier.title_fr if tx.reward_tier else "",
+                    "created_at": tx.created_at.isoformat(),
+                }
+            )
+
+        for visit in pending_visits_qs.select_related("customer", "tag").order_by(
+            "-created_at"
+        )[:10]:
+            pending_actions.append(
+                {
+                    "id": str(visit.id),
+                    "source": "visit",
+                    "kind": "stamp_visit",
+                    "customer_name": "",
+                    "customer_phone": visit.customer.phone_e164,
+                    "delta": 1,
+                    "note": visit.tag.table_label if visit.tag else "",
+                    "reward_title": "",
+                    "created_at": visit.created_at.isoformat(),
+                }
+            )
+
+        pending_actions.sort(key=lambda item: item["created_at"], reverse=True)
+        pending_actions = pending_actions[:15]
+
+        # Recent collected info
+        today_scans = (
+            Scan.objects.for_venue(self.venue_id)
+            .filter(scanned_at__gte=today_start)
+            .count()
+            + ProfileEvent.objects.for_venue(self.venue_id)
+            .filter(kind=ProfileEvent.Kind.PAGE_VIEW, created_at__gte=today_start)
+            .count()
+        )
+        today_customers = (
+            Customer.objects.for_venue(self.venue_id)
+            .filter(created_at__gte=today_start)
+            .count()
+        )
+        recent_feedback = [
+            {
+                "id": str(fb.id),
+                "overall_rating": fb.overall_rating,
+                "comment": (fb.comment or "")[:140],
+                "customer_phone": fb.customer.phone_e164 if fb.customer else "",
+                "created_at": fb.created_at.isoformat(),
+            }
+            for fb in PrivateFeedback.objects.for_venue(self.venue_id)
+            .filter(created_at__gte=feedback_since)
+            .select_related("customer")
+            .order_by("-created_at")[:5]
+        ]
+
+        return Response(
+            {
+                "account_status": account_status,
+                "pending_confirmations_count": pending_count,
+                "pending_actions": pending_actions,
+                "recent_info": {
+                    "today_scans": today_scans,
+                    "today_customers": today_customers,
+                    "recent_feedback": recent_feedback,
+                },
+            }
+        )

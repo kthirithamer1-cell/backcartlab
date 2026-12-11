@@ -36,6 +36,12 @@ from apps.core.auth_views import (
     MeView,
     RegisterView,
 )
+from apps.core.otp_views import (
+    EmailChangeConfirmView,
+    EmailChangeRequestView,
+    PasswordResetConfirmView,
+    PasswordResetRequestView,
+)
 
 from apps.core.bundle_views import PublicVenueBundleView
 from apps.core.design_views import VenueAiDesignGenerateView, VenueBrandDesignView
@@ -95,6 +101,7 @@ from apps.tracking.views import (
     PublicEngagementEventView,
     PublicTagScanView,
     TagViewSet,
+    VenueNotificationsView,
     VenueResultsSummaryView,
     VenueStatsView,
     resolve_tag,
@@ -166,6 +173,26 @@ urlpatterns = [
         "api/auth/change-password/",
         ChangePasswordView.as_view(),
         name="auth-change-password",
+    ),
+    path(
+        "api/auth/password-reset/request/",
+        PasswordResetRequestView.as_view(),
+        name="auth-password-reset-request",
+    ),
+    path(
+        "api/auth/password-reset/confirm/",
+        PasswordResetConfirmView.as_view(),
+        name="auth-password-reset-confirm",
+    ),
+    path(
+        "api/auth/email-change/request/",
+        EmailChangeRequestView.as_view(),
+        name="auth-email-change-request",
+    ),
+    path(
+        "api/auth/email-change/confirm/",
+        EmailChangeConfirmView.as_view(),
+        name="auth-email-change-confirm",
     ),
     # --- Public endpoints ([slug].yourdomain.com & /t/[code]) ---
     path("api/public/plans/", PublicPlanListView.as_view(), name="public-plans"),
@@ -312,6 +339,11 @@ urlpatterns = [
         "api/venues/<uuid:venue_id>/results-summary/",
         VenueResultsSummaryView.as_view(),
         name="venue-results-summary",
+    ),
+    path(
+        "api/venues/<uuid:venue_id>/notifications/",
+        VenueNotificationsView.as_view(),
+        name="venue-notifications",
     ),
     path(
         "api/venues/<uuid:venue_id>/team-audit/",

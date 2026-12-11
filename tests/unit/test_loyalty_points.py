@@ -1,4 +1,4 @@
-"""Pure unit tests for the Tablewise Points Loyalty & Private Feedback domain."""
+"""Pure unit tests for the Cartlab.site Points Loyalty & Private Feedback domain."""
 
 import re
 

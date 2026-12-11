@@ -1,5 +1,5 @@
 """
-Live speed & SQL query benchmark for Tablewise (Django + Next.js).
+Live speed & SQL query benchmark for Cartlab.site (Django + Next.js).
 
 Usage:
     python scripts/bench_speed.py thamer-kthiri
@@ -22,14 +22,14 @@ TARGETS = [
     ("Next.js: Digital Menu", f"{NEXT_BASE}/site/{SLUG}/menu"),
 ]
 
-print(f"\nBenchmarking Tablewise for venue slug='{SLUG}'...\n")
+print(f"\nBenchmarking Cartlab.site for venue slug='{SLUG}'...\n")
 print(f"{'Endpoint':<32} {'Status':<8} {'Time (ms)':<12} {'Server-Timing'}")
 print("-" * 82)
 
 for label, url in TARGETS:
     t0 = time.perf_counter()
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "TablewiseBench/1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "Cartlab.siteBench/1.0"})
         with urllib.request.urlopen(req, timeout=15) as resp:
             resp.read()
             ms = (time.perf_counter() - t0) * 1000.0

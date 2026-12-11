@@ -265,6 +265,21 @@ class UserSerializer(serializers.ModelSerializer):
         fields = ["id", "email", "phone_e164", "is_active", "created_at"]
         read_only_fields = ["id", "is_active", "created_at"]
 
+    def validate_phone_e164(self, value: str) -> str:
+        cleaned = value.strip().replace(" ", "")
+        if len(cleaned) < 6 or len(cleaned) > 20:
+            raise serializers.ValidationError(
+                "Le numéro de téléphone doit contenir entre 6 et 20 caractères."
+            )
+        qs = User.objects.filter(phone_e164=cleaned)
+        if self.instance is not None:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError(
+                "Ce numéro de téléphone est déjà associé à un autre compte."
+            )
+        return cleaned
+
 
 class VenueMemberSerializer(serializers.ModelSerializer):
     user = UserSerializer(read_only=True)

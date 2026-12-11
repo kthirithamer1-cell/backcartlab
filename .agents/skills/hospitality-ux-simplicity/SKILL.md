@@ -2,14 +2,14 @@
 name: hospitality-ux-simplicity
 description: >-
   Use this skill whenever designing, building, or reviewing ANY dashboard or
-  public customer UI/UX in Tablewise (ScanQR). Enforces effortless,
+  public customer UI/UX in Cartlab.site (ScanQR). Enforces effortless,
   non-technical hospitality design for café and restaurant owners who have
   limited experience using software platforms.
 ---
 
 # Hospitality UI/UX Simplicity Skill (Non-Technical Owners & Guests)
 
-Tablewise is used daily by **café owners, cashiers, and waiters in Tunisia** who often have **limited experience with SaaS dashboards** and are operating during busy service hours. Every screen MUST be understandable in **under 3 seconds** without training or documentation.
+Cartlab.site is used daily by **café owners, cashiers, and waiters in Tunisia** who often have **limited experience with SaaS dashboards** and are operating during busy service hours. Every screen MUST be understandable in **under 3 seconds** without training or documentation.
 
 ---
 
@@ -74,7 +74,7 @@ NEVER show technical or SaaS-marketing words in the user interface. Always trans
 3. **Warm Confirmation Messages**:
    - Confirm every action clearly: *"C'est fait ! +20 points ajoutés."*, *"Wi-Fi enregistré !"*, *"Cadeau ajouté !"*.
 4. **Touch-Friendly Counter Ergonomics**:
-   - Primary actions use generous tap targets (`py-2.5` / `py-3`, `rounded-full` or `rounded-2xl`) and high contrast (Tablewise **burgundy** primary, **emerald** for Accept/Confirm, soft **red** for Refuse/Delete, **cream/sand** surfaces).
+   - Primary actions use generous tap targets (`py-2.5` / `py-3`, `rounded-full` or `rounded-2xl`) and high contrast (Cartlab.site **burgundy** primary, **emerald** for Accept/Confirm, soft **red** for Refuse/Delete, **cream/sand** surfaces).
    - Respect Arabic RTL logical Tailwind classes (`ms-*`, `me-*`, `ps-*`, `pe-*`, `start-*`, `end-*`, `text-start`, `text-end`).
    - Keep the desktop dashboard sidebar fixed (`overflow-hidden`, no scroll).
 

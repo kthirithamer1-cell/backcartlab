@@ -493,7 +493,7 @@ class PublicInvitationAcceptView(APIView):
                     if authed is None or not authed.is_active:
                         return Response(
                             {
-                                "detail": "Ce numéro a déjà un compte Tablewise. Entrez votre mot de passe actuel."
+                                "detail": "Ce numéro a déjà un compte Cartlab.site. Entrez votre mot de passe actuel."
                             },
                             status=status.HTTP_401_UNAUTHORIZED,
                         )

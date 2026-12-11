@@ -116,7 +116,7 @@ def _download_remote_image(url: str) -> tuple[bytes, str]:
     req = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "Mozilla/5.0 (compatible; TablewiseBot/1.0)",
+            "User-Agent": "Mozilla/5.0 (compatible; Cartlab.siteBot/1.0)",
             "Accept": "image/webp,image/jpeg,image/png,image/*;q=0.8",
         },
     )
@@ -144,7 +144,7 @@ def _search_serper_google_images(recipe_query: str) -> list[dict]:
         headers={
             "X-API-KEY": api_key,
             "Content-Type": "application/json",
-            "User-Agent": "Mozilla/5.0 (compatible; TablewiseMenuApp/1.0)",
+            "User-Agent": "Mozilla/5.0 (compatible; Cartlab.siteMenuApp/1.0)",
         },
         method="POST",
     )
@@ -183,7 +183,7 @@ def _search_openverse(query: str) -> list[dict]:
     req = urllib.request.Request(
         f"https://api.openverse.org/v1/images/?{params}",
         headers={
-            "User-Agent": "TablewiseMenuApp/1.0 (https://tablewise.tn; contact@tablewise.tn)",
+            "User-Agent": "Cartlab.siteMenuApp/1.0 (https://Cartlab.site.tn; contact@Cartlab.site.tn)",
             "Accept": "application/json",
         },
     )
@@ -224,7 +224,7 @@ def _search_themealdb(base_query: str) -> list[dict]:
         q = urllib.parse.quote(candidate)
         req = urllib.request.Request(
             f"https://www.themealdb.com/api/json/v1/1/search.php?s={q}",
-            headers={"User-Agent": "TablewiseMenuApp/1.0"},
+            headers={"User-Agent": "Cartlab.siteMenuApp/1.0"},
         )
         try:
             with urllib.request.urlopen(req, timeout=6) as resp:
@@ -278,7 +278,7 @@ def _search_wikimedia_commons(query: str) -> list[dict]:
         req = urllib.request.Request(
             f"https://commons.wikimedia.org/w/api.php?{params}",
             headers={
-                "User-Agent": "TablewiseMenuApp/1.0 (https://tablewise.tn; contact@tablewise.tn)"
+                "User-Agent": "Cartlab.siteMenuApp/1.0 (https://Cartlab.site.tn; contact@Cartlab.site.tn)"
             },
         )
         try:
