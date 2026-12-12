@@ -901,27 +901,46 @@ class VenueNotificationsView(TenantContextMixin, APIView):
         from apps.biolink.models import ProfileEvent
         from apps.loyalty.models import (
             Customer,
+            LoyaltyProgram,
             PointsTransaction,
             PrivateFeedback,
             Visit,
         )
 
         now = timezone.now()
+        today = timezone.localdate()
         today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
         feedback_since = now - timedelta(days=14)
 
         latest_sub = (
             Subscription.objects.for_venue(self.venue_id)
             .order_by("-created_at")
-            .values("status")
+            .values("status", "current_period_end")
             .first()
         )
+        sub_status = latest_sub["status"] if latest_sub else None
+        trial_end = (
+            latest_sub["current_period_end"].isoformat()
+            if latest_sub and sub_status == "trial" and latest_sub["current_period_end"]
+            else None
+        )
+        trial_days_left = (
+            max(0, (latest_sub["current_period_end"] - today).days)
+            if latest_sub and sub_status == "trial" and latest_sub["current_period_end"]
+            else None
+        )
+        loyalty_active = LoyaltyProgram.objects.for_venue(self.venue_id).filter(
+            is_active=True
+        ).exists()
         account_status = {
             "venue_status": self.venue.status,
             "is_active": self.venue.status == Venue.Status.ACTIVE,
             "plan_name": self.venue.plan.name if self.venue.plan_id else "Gratuit",
             "business_type": self.venue.business_type,
-            "subscription_status": latest_sub["status"] if latest_sub else None,
+            "subscription_status": sub_status,
+            "trial_end": trial_end,
+            "trial_days_left": trial_days_left,
+            "loyalty_active": loyalty_active,
         }
 
         pending_txs_qs = PointsTransaction.objects.for_venue(self.venue_id).filter(

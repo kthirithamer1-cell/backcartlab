@@ -7,17 +7,23 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from apps.core.admin_views import PlatformAdminMixin
+from apps.core.models import Venue
 
 from .models import Invoice, Payment, Subscription
 
 
 class AdminSubscriptionSerializer(serializers.ModelSerializer):
+    venue_name = serializers.CharField(source="venue.name", read_only=True)
+    plan_name = serializers.CharField(source="plan.name", read_only=True)
+
     class Meta:
         model = Subscription
         fields = [
             "id",
             "venue",
+            "venue_name",
             "plan",
+            "plan_name",
             "status",
             "current_period_end",
             "created_at",
@@ -27,11 +33,14 @@ class AdminSubscriptionSerializer(serializers.ModelSerializer):
 
 
 class AdminInvoiceSerializer(serializers.ModelSerializer):
+    venue_name = serializers.CharField(source="venue.name", read_only=True)
+
     class Meta:
         model = Invoice
         fields = [
             "id",
             "venue",
+            "venue_name",
             "subscription",
             "invoice_no",
             "amount",
@@ -43,12 +52,17 @@ class AdminInvoiceSerializer(serializers.ModelSerializer):
 
 
 class AdminPaymentSerializer(serializers.ModelSerializer):
+    venue_name = serializers.CharField(source="venue.name", read_only=True)
+    invoice_no = serializers.CharField(source="invoice.invoice_no", read_only=True)
+
     class Meta:
         model = Payment
         fields = [
             "id",
             "venue",
+            "venue_name",
             "invoice",
+            "invoice_no",
             "amount",
             "method",
             "receipt_no",
@@ -125,3 +139,6 @@ class AdminPaymentViewSet(PlatformAdminMixin, viewsets.ModelViewSet):
             if total_paid >= invoice.amount and invoice.status != Invoice.Status.PAID:
                 invoice.status = Invoice.Status.PAID
                 invoice.save(update_fields=["status", "updated_at"])
+                if invoice.venue.status == Venue.Status.PENDING:
+                    invoice.venue.status = Venue.Status.ACTIVE
+                    invoice.venue.save(update_fields=["status", "updated_at"])

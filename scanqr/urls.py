@@ -25,8 +25,11 @@ from apps.biolink.views import (
     PublicShowcaseView,
 )
 from apps.core.admin_views import (
+    AdminAuditFeedView,
+    AdminOverviewView,
     AdminPlanViewSet,
     AdminSiteThemeViewSet,
+    AdminUserViewSet,
     AdminVenueViewSet,
 )
 from apps.core.auth_views import (
@@ -144,6 +147,7 @@ platform_admin_router = DefaultRouter()
 platform_admin_router.register("plans", AdminPlanViewSet, basename="admin-plans")
 platform_admin_router.register("themes", AdminSiteThemeViewSet, basename="admin-themes")
 platform_admin_router.register("venues", AdminVenueViewSet, basename="admin-venues")
+platform_admin_router.register("users", AdminUserViewSet, basename="admin-users")
 platform_admin_router.register(
     "subscriptions", AdminSubscriptionViewSet, basename="admin-subscriptions"
 )
@@ -372,6 +376,8 @@ urlpatterns = [
     ),
     path("api/venues/<uuid:venue_id>/", include(venue_router.urls)),
     # --- Platform Admin API ---
+    path("api/admin/overview/", AdminOverviewView.as_view(), name="admin-overview"),
+    path("api/admin/audit-logs/", AdminAuditFeedView.as_view(), name="admin-audit-logs"),
     path("api/admin/", include(platform_admin_router.urls)),
 ]
 
