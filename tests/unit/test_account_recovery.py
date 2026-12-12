@@ -1,7 +1,9 @@
 """Unit tests for Email OTP password reset & email change verification."""
 
+import pytest
 from django.core.cache import cache
 from django.urls import reverse
+from rest_framework.exceptions import ValidationError
 
 from apps.core.auth_views import LoginSerializer
 from apps.core.otp_views import OTP_MAX_ATTEMPTS, _issue_otp, _verify_otp
@@ -20,9 +22,8 @@ def test_login_serializer_accepts_email_or_phone():
 
 
 def test_user_serializer_rejects_short_phone():
-    ser = UserSerializer(data={"phone_e164": "123"}, partial=True)
-    assert not ser.is_valid()
-    assert "phone_e164" in ser.errors
+    with pytest.raises(ValidationError):
+        UserSerializer().validate_phone_e164("123")
 
 
 def test_otp_auth_urls_resolve():
