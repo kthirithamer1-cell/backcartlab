@@ -127,6 +127,35 @@ class PublicCustomerIdentifyView(PublicVenueMixin, APIView):
             customer=customer
         )[:10]
 
+        follow_tx = (
+            PointsTransaction.objects.for_venue(venue.id)
+            .filter(
+                customer=customer,
+                kind=PointsTransaction.Kind.FOLLOW,
+                status__in=[
+                    PointsTransaction.Status.PENDING,
+                    PointsTransaction.Status.CONFIRMED,
+                ],
+            )
+            .order_by("-created_at")
+            .values("status")
+            .first()
+        )
+        review_tx = (
+            PointsTransaction.objects.for_venue(venue.id)
+            .filter(
+                customer=customer,
+                kind=PointsTransaction.Kind.GOOGLE_REVIEW,
+                status__in=[
+                    PointsTransaction.Status.PENDING,
+                    PointsTransaction.Status.CONFIRMED,
+                ],
+            )
+            .order_by("-created_at")
+            .values("status")
+            .first()
+        )
+
         return Response(
             {
                 "customer": CustomerSerializer(customer).data,
@@ -134,6 +163,12 @@ class PublicCustomerIdentifyView(PublicVenueMixin, APIView):
                     LoyaltyProgramSerializer(program).data if program else None
                 ),
                 "points_balance": points_balance,
+                "claimed_actions": {
+                    "follow": follow_tx is not None,
+                    "follow_status": follow_tx["status"] if follow_tx else None,
+                    "google_review": review_tx is not None,
+                    "google_review_status": review_tx["status"] if review_tx else None,
+                },
                 "reward_tiers": LoyaltyRewardTierSerializer(reward_tiers, many=True).data,
                 "recent_transactions": PointsTransactionSerializer(
                     recent_txs, many=True
@@ -285,52 +320,53 @@ class PublicPointsRequestView(PublicVenueMixin, APIView):
             else:
                 note = "Avis Google Maps (à vérifier)"
 
-            dup_filters = {
-                "customer": customer,
-                "kind": kind,
-                "status__in": [
-                    PointsTransaction.Status.PENDING,
-                    PointsTransaction.Status.CONFIRMED,
-                ],
-            }
-            if kind == "follow" and safe_platform:
-                dup_filters["note"] = note
-
-            already_claimed = (
-                PointsTransaction.objects.for_venue(venue.id)
-                .filter(**dup_filters)
-                .exists()
-            )
-            if already_claimed:
-                return Response(
-                    {
-                        "already_claimed": True,
-                        "detail": (
-                            "Bonus déjà demandé ou validé pour cette action."
-                        ),
-                    },
-                    status=status.HTTP_200_OK,
+            with transaction.atomic():
+                # Lock customer row to prevent race-condition double follow claims
+                Customer.objects.for_venue(venue.id).select_for_update().get(pk=customer.pk)
+                already_claimed = (
+                    PointsTransaction.objects.for_venue(venue.id)
+                    .filter(
+                        customer=customer,
+                        kind=kind,
+                        status__in=[
+                            PointsTransaction.Status.PENDING,
+                            PointsTransaction.Status.CONFIRMED,
+                        ],
+                    )
+                    .exists()
                 )
+                if already_claimed:
+                    return Response(
+                        {
+                            "already_claimed": True,
+                            "detail": (
+                                "Vous avez déjà utilisé votre bonus Follow sur cette carte."
+                                if kind == "follow"
+                                else "Bonus Avis Google déjà demandé ou validé pour cette carte."
+                            ),
+                        },
+                        status=status.HTTP_200_OK,
+                    )
 
-            delta = (
-                program.points_per_follow
-                if kind == "follow"
-                else program.points_per_google_review
-            )
-            expires_at = (
-                timezone.now() + timedelta(days=program.points_expiry_days)
-                if program.points_expiry_days > 0
-                else None
-            )
-            tx = PointsTransaction.objects.create(
-                venue=venue,
-                customer=customer,
-                delta=delta,
-                kind=kind,
-                status=PointsTransaction.Status.PENDING,
-                note=note,
-                expires_at=expires_at,
-            )
+                delta = (
+                    program.points_per_follow
+                    if kind == "follow"
+                    else program.points_per_google_review
+                )
+                expires_at = (
+                    timezone.now() + timedelta(days=program.points_expiry_days)
+                    if program.points_expiry_days > 0
+                    else None
+                )
+                tx = PointsTransaction.objects.create(
+                    venue=venue,
+                    customer=customer,
+                    delta=delta,
+                    kind=kind,
+                    status=PointsTransaction.Status.PENDING,
+                    note=note,
+                    expires_at=expires_at,
+                )
             return Response(
                 PointsTransactionSerializer(tx).data,
                 status=status.HTTP_201_CREATED,
