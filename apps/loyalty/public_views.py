@@ -3,6 +3,7 @@
 import secrets
 from datetime import timedelta
 
+from django.db import transaction
 from django.db.models import Avg, Count
 from django.utils import timezone
 from rest_framework import serializers, status
@@ -127,7 +128,7 @@ class PublicCustomerIdentifyView(PublicVenueMixin, APIView):
             customer=customer
         )[:10]
 
-        follow_tx = (
+        follow_notes = list(
             PointsTransaction.objects.for_venue(venue.id)
             .filter(
                 customer=customer,
@@ -137,10 +138,19 @@ class PublicCustomerIdentifyView(PublicVenueMixin, APIView):
                     PointsTransaction.Status.CONFIRMED,
                 ],
             )
-            .order_by("-created_at")
-            .values("status")
-            .first()
+            .values_list("note", "status")
         )
+        followed_platforms: list[str] = []
+        for note_val, _st in follow_notes:
+            low = (note_val or "").strip().lower()
+            if low.startswith("follow "):
+                plat = low.split()[1] if len(low.split()) > 1 else ""
+                if plat and plat not in followed_platforms:
+                    followed_platforms.append(plat)
+            elif "all" not in followed_platforms:
+                followed_platforms.append("all")
+
+        follow_tx_status = follow_notes[0][1] if follow_notes else None
         review_tx = (
             PointsTransaction.objects.for_venue(venue.id)
             .filter(
@@ -164,8 +174,9 @@ class PublicCustomerIdentifyView(PublicVenueMixin, APIView):
                 ),
                 "points_balance": points_balance,
                 "claimed_actions": {
-                    "follow": follow_tx is not None,
-                    "follow_status": follow_tx["status"] if follow_tx else None,
+                    "follow": len(follow_notes) > 0,
+                    "follow_status": follow_tx_status,
+                    "followed_platforms": followed_platforms,
                     "google_review": review_tx is not None,
                     "google_review_status": review_tx["status"] if review_tx else None,
                 },
@@ -321,28 +332,31 @@ class PublicPointsRequestView(PublicVenueMixin, APIView):
                 note = "Avis Google Maps (à vérifier)"
 
             with transaction.atomic():
-                # Lock customer row to prevent race-condition double follow claims
+                # Lock customer row to prevent race-condition double follow claims per platform
                 Customer.objects.for_venue(venue.id).select_for_update().get(pk=customer.pk)
-                already_claimed = (
-                    PointsTransaction.objects.for_venue(venue.id)
-                    .filter(
-                        customer=customer,
-                        kind=kind,
-                        status__in=[
-                            PointsTransaction.Status.PENDING,
-                            PointsTransaction.Status.CONFIRMED,
-                        ],
-                    )
-                    .exists()
+                dup_qs = PointsTransaction.objects.for_venue(venue.id).filter(
+                    customer=customer,
+                    kind=kind,
+                    status__in=[
+                        PointsTransaction.Status.PENDING,
+                        PointsTransaction.Status.CONFIRMED,
+                    ],
                 )
-                if already_claimed:
+                if kind == "follow" and safe_platform:
+                    dup_qs = dup_qs.filter(note=note)
+
+                if dup_qs.exists():
                     return Response(
                         {
                             "already_claimed": True,
                             "detail": (
-                                "Vous avez déjà utilisé votre bonus Follow sur cette carte."
-                                if kind == "follow"
-                                else "Bonus Avis Google déjà demandé ou validé pour cette carte."
+                                f"Vous avez déjà suivi {safe_platform.capitalize()} sur cette carte."
+                                if kind == "follow" and safe_platform
+                                else (
+                                    "Vous avez déjà utilisé ce bonus Follow sur cette carte."
+                                    if kind == "follow"
+                                    else "Bonus Avis Google déjà demandé ou validé pour cette carte."
+                                )
                             ),
                         },
                         status=status.HTTP_200_OK,
