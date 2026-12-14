@@ -178,7 +178,7 @@ RESTAURANT_PRESETS: dict[str, dict[str, Any]] = {
     },
 }
 
-const BIOLINK_EDIT_PROMPT = """You are an award-winning Dribbble UI/UX & brand designer specializing in Tunisian & Mediterranean mobile storefronts.
+BIOLINK_EDIT_PROMPT = """You are an award-winning Dribbble UI/UX & brand designer specializing in Tunisian & Mediterranean mobile storefronts.
 Craft an editorial, high-contrast, conversion-focused design patch. Return ONLY a compact JSON object with ONLY the fields to update:
 Allowed keys:
 - "template": "aurora" | "minimal" | "modern" | "creative" | "professional"
