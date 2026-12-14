@@ -43,18 +43,22 @@ class PublicTagScanView(APIView):
             )
         source = str(request.data.get("source") or tag.kind)[:32]
         visitor_id = request.data.get("visitor_id")
+        should_record = request.data.get("record", True) is not False
 
-        with tenant_db_context(tag.venue_id):
-            scan = Scan.objects.create(
-                venue=tag.venue,
-                tag=tag,
-                source=source,
-                visitor_id=visitor_id or None,
-            )
+        scan_id = None
+        if should_record:
+            with tenant_db_context(tag.venue_id):
+                scan = Scan.objects.create(
+                    venue=tag.venue,
+                    tag=tag,
+                    source=source,
+                    visitor_id=visitor_id or None,
+                )
+                scan_id = scan.id
 
         return Response(
             {
-                "scan_id": scan.id,
+                "scan_id": scan_id,
                 "venue_slug": tag.venue.slug,
                 "open_section": tag.open_section or "menu",
                 "table_label": tag.table_label,
@@ -630,29 +634,11 @@ class VenueResultsSummaryView(TenantContextMixin, APIView):
             )
             .count()
         )
-        followers_total = followers_validated + social_clicks
-        prev_followers_total = (
-            prev_pt_qs.filter(
-                kind=PointsTransaction.Kind.FOLLOW,
-                status=PointsTransaction.Status.CONFIRMED,
-            ).count()
-            + ProfileEvent.objects.for_venue(self.venue_id)
-            .filter(
-                kind=ProfileEvent.Kind.LINK_CLICK,
-                link__platform__in=social_platforms,
-                created_at__gte=prev_since,
-                created_at__lt=since,
-            )
-            .count()
-            + EngagementEvent.objects.for_venue(self.venue_id)
-            .filter(
-                kind=EngagementEvent.Kind.LINK_CLICK,
-                link__kind__in=social_platforms,
-                created_at__gte=prev_since,
-                created_at__lt=since,
-            )
-            .count()
-        )
+        followers_total = followers_validated
+        prev_followers_total = prev_pt_qs.filter(
+            kind=PointsTransaction.Kind.FOLLOW,
+            status=PointsTransaction.Status.CONFIRMED,
+        ).count()
 
         # 3. Reviews (Google Maps validated + Google clicks + PrivateFeedback)
         google_reviews_validated = pt_qs.filter(
