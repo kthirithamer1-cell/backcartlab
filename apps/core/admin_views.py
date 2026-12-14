@@ -296,13 +296,17 @@ class AdminOverviewView(PlatformAdminMixin, APIView):
             Scan.objects.filter(scanned_at__gte=since_30).count()
             + ProfileEvent.objects.filter(
                 kind=ProfileEvent.Kind.PAGE_VIEW, created_at__gte=since_30
-            ).count()
+            )
+            .exclude(source__in=["qr", "nfc"])
+            .count()
         )
         scans_today = (
             Scan.objects.filter(scanned_at__gte=today_start).count()
             + ProfileEvent.objects.filter(
                 kind=ProfileEvent.Kind.PAGE_VIEW, created_at__gte=today_start
-            ).count()
+            )
+            .exclude(source__in=["qr", "nfc"])
+            .count()
         )
         orders_30d = Order.objects.filter(created_at__gte=since_30).count()
 
@@ -390,6 +394,7 @@ class AdminOverviewView(PlatformAdminMixin, APIView):
             for row in ProfileEvent.objects.filter(
                 kind=ProfileEvent.Kind.PAGE_VIEW, created_at__gte=chart_start
             )
+            .exclude(source__in=["qr", "nfc"])
             .annotate(d=TruncDate("created_at"))
             .values("d")
             .annotate(c=Count("id"))

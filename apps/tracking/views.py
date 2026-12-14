@@ -579,9 +579,8 @@ class VenueResultsSummaryView(TenantContextMixin, APIView):
 
         bio_views_qs = ProfileEvent.objects.for_venue(self.venue_id).filter(
             kind=ProfileEvent.Kind.PAGE_VIEW, created_at__gte=since
-        )
+        ).exclude(source__in=["qr", "nfc"])
         bio_views = bio_views_qs.count()
-        bio_qr_views = bio_views_qs.filter(source="qr").count()
 
         scans_total = scans_total_tags + bio_views
         prev_scans_total = (
@@ -594,6 +593,7 @@ class VenueResultsSummaryView(TenantContextMixin, APIView):
                 created_at__gte=prev_since,
                 created_at__lt=since,
             )
+            .exclude(source__in=["qr", "nfc"])
             .count()
         )
 
@@ -794,6 +794,7 @@ class VenueResultsSummaryView(TenantContextMixin, APIView):
             row["d"].strftime("%Y-%m-%d"): row["c"]
             for row in ProfileEvent.objects.for_venue(self.venue_id)
             .filter(kind=ProfileEvent.Kind.PAGE_VIEW, created_at__gte=chart_start)
+            .exclude(source__in=["qr", "nfc"])
             .annotate(d=TruncDate("created_at"))
             .values("d")
             .annotate(c=Count("id"))
@@ -844,7 +845,7 @@ class VenueResultsSummaryView(TenantContextMixin, APIView):
             "days": days,
             "scans": {
                 "total": scans_total,
-                "qr": qr_scans_tags + bio_qr_views,
+                "qr": qr_scans_tags,
                 "nfc": nfc_scans,
                 "growth": _calc_growth(scans_total, prev_scans_total),
             },
@@ -996,6 +997,7 @@ class VenueNotificationsView(TenantContextMixin, APIView):
             .count()
             + ProfileEvent.objects.for_venue(self.venue_id)
             .filter(kind=ProfileEvent.Kind.PAGE_VIEW, created_at__gte=today_start)
+            .exclude(source__in=["qr", "nfc"])
             .count()
         )
         today_customers = (
