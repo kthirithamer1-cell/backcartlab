@@ -448,6 +448,9 @@ def save_venue_brand_design(venue: Venue, design: dict[str, Any]) -> dict[str, A
         lang="_brand",
         defaults={"title": "brand_design", "body": json.dumps(clean, ensure_ascii=False)},
     )
+    from apps.core.bundle_views import invalidate_public_venue_cache
+
+    invalidate_public_venue_cache(venue.slug)
     return clean
 
 
@@ -456,6 +459,9 @@ def clear_venue_brand_design(venue: Venue) -> None:
         section__type=SiteSection.Type.MENU,
         lang="_brand",
     ).delete()
+    from apps.core.bundle_views import invalidate_public_venue_cache
+
+    invalidate_public_venue_cache(venue.slug)
 
 
 def _build_hero_image_candidates(
@@ -598,3 +604,180 @@ class VenueBrandDesignView(TenantContextMixin, APIView):
     def delete(self, request, venue_id=None):
         clear_venue_brand_design(self.venue)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class VenueAiDesignEditView(TenantContextMixin, APIView):
+    """
+    POST /api/venues/<uuid:venue_id>/ai-design/edit/
+    Low-token AI & 0-token preset incremental design editor for a specific website
+    (supports both `business` mini-sites and `restaurant` hubs).
+    """
+
+    permission_classes = [IsVenueOwner]
+
+    def post(self, request, venue_id=None):
+        from django.core.cache import cache
+
+        from apps.biolink.models import BusinessProfile
+        from apps.biolink.views import get_or_create_profile, invalidate_public_profile_cache
+
+        from .design_edit import (
+            BIOLINK_EDIT_PROMPT,
+            RESTAURANT_EDIT_PROMPT,
+            call_compact_patch_ai,
+            make_design_cache_key,
+            match_zero_token_preset,
+            sanitize_biolink_patch,
+        )
+
+        instruction = str(request.data.get("instruction") or "").strip()[:300]
+        preset_id = str(request.data.get("preset") or "").strip() or None
+        raw_patch = request.data.get("patch")
+        apply_now = bool(request.data.get("apply", False))
+
+        if not instruction and not preset_id and not isinstance(raw_patch, dict):
+            return Response(
+                {"detail": "Indiquez une instruction ou choisissez un style rapide."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        is_business = self.venue.business_type == Venue.BusinessType.BUSINESS
+
+        if is_business:
+            profile = get_or_create_profile(self.venue)
+            current = {
+                "template": profile.template,
+                "primary_color": profile.primary_color,
+                "background_color": profile.background_color,
+                "font_family": profile.font_family,
+                "button_style": profile.button_style,
+                "tagline": profile.tagline,
+                "about": profile.about,
+                "cta_label": profile.cta_label,
+                "cover_url": profile.cover_url,
+            }
+        else:
+            current = get_venue_brand_design(self.venue) or dict(DEFAULT_DESIGN)
+
+        source = "preset"
+        if isinstance(raw_patch, dict) and raw_patch:
+            if is_business:
+                patch = sanitize_biolink_patch(
+                    raw_patch, current.get("background_color", "#FFFFFF")
+                )
+            else:
+                merged = sanitize_brand_design({**current, **raw_patch})
+                patch = {k: v for k, v in merged.items() if current.get(k) != v}
+            source = "ai"
+        else:
+            patch = match_zero_token_preset(instruction, preset_id, is_business)
+
+        if patch is None:
+            cache_key = make_design_cache_key(str(self.venue_id), instruction, current)
+            cached_patch = cache.get(cache_key)
+            if isinstance(cached_patch, dict):
+                patch = cached_patch
+                source = "cache"
+            else:
+                rl_key = f"ai:design:rl:{self.venue_id}"
+                hits = cache.get(rl_key, 0)
+                if hits >= 15:
+                    return Response(
+                        {"detail": "Limite horaire IA atteinte (15/h). Utilisez un style rapide."},
+                        status=status.HTTP_429_TOO_MANY_REQUESTS,
+                    )
+                cache.set(rl_key, hits + 1, timeout=3600)
+
+                compact_prompt = (
+                    f"Site: {self.venue.name} ({self.venue.business_type})\n"
+                    f"Current: {json.dumps(current, ensure_ascii=False)}\n"
+                    f"Request: {instruction}"
+                )
+                ai_raw = call_compact_patch_ai(
+                    BIOLINK_EDIT_PROMPT if is_business else RESTAURANT_EDIT_PROMPT,
+                    compact_prompt,
+                )
+                if is_business:
+                    patch = sanitize_biolink_patch(
+                        ai_raw, current.get("background_color", "#FFFFFF")
+                    )
+                else:
+                    if ai_raw:
+                        merged = sanitize_brand_design({**current, **ai_raw})
+                        patch = {k: v for k, v in merged.items() if current.get(k) != v}
+                    else:
+                        patch = {}
+                if not patch:
+                    patch = match_zero_token_preset("moderne", None, is_business) or {}
+                    source = "preset"
+                else:
+                    source = "ai"
+                    cache.set(cache_key, patch, timeout=600)
+
+        preview = {**current, **patch}
+
+        banner_candidates: list[str] = []
+        if not apply_now or source == "ai":
+            banner_candidates = _build_hero_image_candidates(
+                self.venue.name,
+                instruction or self.venue.name,
+                preview if not is_business else {"hub_style": "mediterranean"},
+            )
+
+        if apply_now and patch:
+            cache.set(f"ai:design:undo:{self.venue_id}", current, timeout=3600)
+            if is_business:
+                for field, value in patch.items():
+                    if hasattr(profile, field):
+                        setattr(profile, field, value)
+                profile.save()
+                invalidate_public_profile_cache(self.venue.slug)
+            else:
+                save_venue_brand_design(self.venue, preview)
+
+        return Response(
+            {
+                "business_type": self.venue.business_type,
+                "source": source,
+                "patch": patch,
+                "preview": preview,
+                "previous": current,
+                "banner_candidates": banner_candidates,
+                "applied": apply_now,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class VenueAiDesignUndoView(TenantContextMixin, APIView):
+    """POST /api/venues/<uuid:venue_id>/ai-design/undo/ — 1-click revert."""
+
+    permission_classes = [IsVenueOwner]
+
+    def post(self, request, venue_id=None):
+        from django.core.cache import cache
+
+        from apps.biolink.views import get_or_create_profile, invalidate_public_profile_cache
+
+        previous = cache.get(f"ai:design:undo:{self.venue_id}")
+        if not isinstance(previous, dict):
+            return Response(
+                {"detail": "Aucune modification précédente à restaurer."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if self.venue.business_type == Venue.BusinessType.BUSINESS:
+            profile = get_or_create_profile(self.venue)
+            for field, value in previous.items():
+                if hasattr(profile, field):
+                    setattr(profile, field, value)
+            profile.save()
+            invalidate_public_profile_cache(self.venue.slug)
+        else:
+            save_venue_brand_design(self.venue, previous)
+
+        cache.delete(f"ai:design:undo:{self.venue_id}")
+        return Response(
+            {"detail": "Design précédent restauré.", "design": previous},
+            status=status.HTTP_200_OK,
+        )

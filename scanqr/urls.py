@@ -47,7 +47,12 @@ from apps.core.otp_views import (
 )
 
 from apps.core.bundle_views import PublicVenueBundleView
-from apps.core.design_views import VenueAiDesignGenerateView, VenueBrandDesignView
+from apps.core.design_views import (
+    VenueAiDesignEditView,
+    VenueAiDesignGenerateView,
+    VenueAiDesignUndoView,
+    VenueBrandDesignView,
+)
 from apps.core.team_views import (
     PublicInvitationAcceptView,
     PublicInvitationDetailView,
@@ -308,6 +313,16 @@ urlpatterns = [
         "api/venues/<uuid:venue_id>/ai-design/generate/",
         VenueAiDesignGenerateView.as_view(),
         name="venue-ai-design-generate",
+    ),
+    path(
+        "api/venues/<uuid:venue_id>/ai-design/edit/",
+        VenueAiDesignEditView.as_view(),
+        name="venue-ai-design-edit",
+    ),
+    path(
+        "api/venues/<uuid:venue_id>/ai-design/undo/",
+        VenueAiDesignUndoView.as_view(),
+        name="venue-ai-design-undo",
     ),
     path(
         "api/venues/<uuid:venue_id>/brand-design/",
